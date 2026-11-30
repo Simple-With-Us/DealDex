@@ -16,7 +16,11 @@ android {
     // Google Play has required API 35 for new and updated submissions since
     // 31 Aug 2025. At 34 the Play Console rejects the upload before review.
     // Compose BOM 2026 / OkHttp 5 AARs require compileSdk 37; targetSdk stays 35 until Play policy moves.
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     defaultConfig {
         applicationId = "me.grok.dealdex"
         minSdk = 26
