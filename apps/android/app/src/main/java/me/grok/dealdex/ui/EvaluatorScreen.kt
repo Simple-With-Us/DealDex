@@ -35,6 +35,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -190,7 +191,7 @@ fun EvaluatorScreen(
                                 readOnly = true,
                                 label = { Text("Condition") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = condExpanded) },
-                                modifier = Modifier.menuAnchor(),
+                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable),
                             )
                             ExposedDropdownMenu(
                                 expanded = condExpanded,
@@ -219,7 +220,7 @@ fun EvaluatorScreen(
                                 readOnly = true,
                                 label = { Text("Grade") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = gradeExpanded) },
-                                modifier = Modifier.menuAnchor(),
+                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable),
                             )
                             ExposedDropdownMenu(
                                 expanded = gradeExpanded,
