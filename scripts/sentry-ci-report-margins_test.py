@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Assert Effort Issues Sync uses the 600-minute GitHub-delay margin, the
-15-minute auto-merge sweep sends no Crons check-in, and the hourly monitors
+"""Assert the 15-minute auto-merge sweep sends no Crons check-in, and the hourly monitors
 need three misses in a row before they turn red (AFC-626).
 
 Run: python3 scripts/sentry-ci-report-margins_test.py
@@ -37,14 +36,11 @@ def main() -> int:
     expected = {
         "Vercel production catch-up": 75,
         "iOS TestFlight ship (GitHub-hosted macOS)": 100,
-        "Effort Issues Sync": 600,
     }
     assert overrides == expected, overrides
     assert schedules.get("Vercel production catch-up") == "41 * * * *", schedules
-    assert schedules.get("Effort Issues Sync") == "18 6 * * *", schedules
     assert schedules.get("iOS TestFlight ship (GitHub-hosted macOS)") == "22 * * * *", schedules
     print("MARGIN_PARSE_OK", overrides)
-    print("EFFORT_SYNC_CRON_OK", schedules["Effort Issues Sync"])
     print("IOS_SHIP_CRON_OK", schedules["iOS TestFlight ship (GitHub-hosted macOS)"])
 
     # AFC-626: the 15-minute auto-merge sweep is deliberately unmonitored.
@@ -121,13 +117,10 @@ def _check_runtime_behaviour() -> None:
     _, catch_up = reporter.build_cron_checkin_payload("Vercel production catch-up", "in_progress")
     assert catch_up["monitor_config"]["failure_issue_threshold"] == 3, catch_up
     assert catch_up["monitor_config"]["checkin_margin"] == 75, catch_up
-    daily = reporter.monitor_config_for("Effort Issues Sync", "18 6 * * *")
-    assert "failure_issue_threshold" not in daily and "recovery_threshold" not in daily, daily
-    assert daily["checkin_margin"] == 600, daily
     # A configured threshold of 0 is sent, not dropped by a truthiness check,
     # as Sentry's minimum of 1.
-    with mock.patch.dict(reporter._CRON_FAILURE_THRESHOLD_FOLDED, {"effort issues sync": 0}):
-        zero = reporter.monitor_config_for("Effort Issues Sync", "18 6 * * *")
+    with mock.patch.dict(reporter._CRON_FAILURE_THRESHOLD_FOLDED, {"vercel production catch-up": 0}):
+        zero = reporter.monitor_config_for("Vercel production catch-up", "41 * * * *")
     assert zero["failure_issue_threshold"] == 1 and zero["recovery_threshold"] == 1, zero
 
     # An unmonitored name never builds a check-in, even if it is also mapped.
