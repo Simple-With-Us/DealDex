@@ -67,7 +67,6 @@ APP = "dealdex"
 # check-in step (they can still send a failure event on other trigger types).
 CRON_SCHEDULES = {
     "Vercel production catch-up": "41 * * * *",
-    "Effort Issues Sync": "18 6 * * *",
     "iOS TestFlight ship (GitHub-hosted macOS)": "22 * * * *",
 }
 
@@ -104,16 +103,6 @@ CRON_CHECKIN_MARGIN_MINUTES = {
     # Do not raise this to 600: FLEET-INFRA-CC is a dropped-tick class, not
     # a late-start class.  600 would hide missing hourly macos ticks.
     "iOS TestFlight ship (GitHub-hosted macOS)": 100,
-    # FLEET-INFRA-CG (2026-09-18): daily Effort Issues Sync (`18 6 * * *`)
-    # misses every day at 06:33Z because GitHub starts the ubuntu-latest
-    # schedule 4.3-6.5h late (worst retained: 6h 30m on 2026-09-14 12:48Z).
-    # The sync then succeeds in ~12s and the late OK auto-resolves CG until
-    # the next day.  Reporter is completed + schedule-only; in_progress
-    # cannot cover this -- the run does not exist yet at 06:33Z.  600
-    # matches the daily ubuntu cron siblings (ST #3194 / FLEET-INFRA-C1,
-    # #3387 / C3, #3389 / BY, Autorotate #219 / CD, UM #1491 / CF,
-    # ST #3390 / C0).
-    "Effort Issues Sync": 600,
 }
 _CRON_CHECKIN_MARGINS_FOLDED = {
     name.casefold(): margin for name, margin in CRON_CHECKIN_MARGIN_MINUTES.items()
