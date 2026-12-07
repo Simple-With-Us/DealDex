@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Assert the 15-minute auto-merge sweep sends no Crons check-in, and the hourly monitors
-need three misses in a row before they turn red (AFC-626).
+need misses in a row before they turn red (AFC-626): three for the Vercel catch-up,
+twenty-four for the iOS ship cron, whose routine gaps reach 13 missed check-ins.
 
 Run: python3 scripts/sentry-ci-report-margins_test.py
 """
@@ -48,7 +49,7 @@ def main() -> int:
     thresholds = _assign_value(tree, "CRON_FAILURE_ISSUE_THRESHOLDS")
     assert thresholds == {
         "Vercel production catch-up": 3,
-        "iOS TestFlight ship (GitHub-hosted macOS)": 3,
+        "iOS TestFlight ship (GitHub-hosted macOS)": 24,
     }, thresholds
     _check_runtime_behaviour()
     print("AFC_626_OK", thresholds)
@@ -112,7 +113,7 @@ def _check_runtime_behaviour() -> None:
     assert len(sent) == 1 and "unmapped-schedule" in sent[0][1]["fingerprint"], sent
 
     ship = reporter.monitor_config_for("iOS TestFlight ship (GitHub-hosted macOS)", "22 * * * *")
-    assert ship["failure_issue_threshold"] == 3 and ship["recovery_threshold"] == 1, ship
+    assert ship["failure_issue_threshold"] == 24 and ship["recovery_threshold"] == 1, ship
     assert ship["checkin_margin"] == 100 and ship["max_runtime"] == 120, ship
     _, catch_up = reporter.build_cron_checkin_payload("Vercel production catch-up", "in_progress")
     assert catch_up["monitor_config"]["failure_issue_threshold"] == 3, catch_up
