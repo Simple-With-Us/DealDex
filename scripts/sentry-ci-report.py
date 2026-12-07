@@ -112,12 +112,17 @@ _CRON_CHECKIN_MARGINS_FOLDED = {
 # opens an incident and turns the monitor red (AFC-626).  GitHub delays or drops
 # ticks of these hourly schedules (the FLEET-INFRA-CC dropped-tick class above),
 # so one miss is routine and a wider margin alone still misses a dropped tick.
-# Three in a row is a real stop.  An `error` check-in counts toward the
-# threshold too, so a job that keeps failing still alerts, and its
-# conclusion-based error event (section 1 of main()) is unaffected.
+# The 3-miss bar from AFC-626 was measured wrong for the ship cron: GitHub
+# delivers only ~3-4 of its 24 daily schedule slots (Dec 6, 2026: 1-4 runs/day),
+# so routine gaps reach 13 consecutive missed check-ins in the last 100
+# (FLEET-INFRA-CC).  24 is the ship bar now: a genuinely dead ship cron still
+# pages after 24 missed check-ins (24 hours on this hourly cron).  An `error`
+# check-in counts toward the threshold too, so a job that keeps failing still
+# alerts, and its conclusion-based error event (section 1 of main()) is
+# unaffected.
 CRON_FAILURE_ISSUE_THRESHOLDS = {
     "Vercel production catch-up": 3,
-    "iOS TestFlight ship (GitHub-hosted macOS)": 3,
+    "iOS TestFlight ship (GitHub-hosted macOS)": 24,
 }
 _CRON_FAILURE_THRESHOLD_FOLDED = {
     name.casefold(): threshold for name, threshold in CRON_FAILURE_ISSUE_THRESHOLDS.items()
