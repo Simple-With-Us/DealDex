@@ -2,11 +2,19 @@
 
 # DealDex
 
-Compare Pokémon card listing prices.  Search supported eBay and Mercari Buy It Now singles and compare asking prices with available market references.  Sources may include TCGPlayer, Cardmarket, TCGCSV, eBay solds, or paid desks you configure; coverage and freshness vary by listing and source.
+DealDex helps you compare Pokémon card asking prices before buying.  Scan supported fixed-price singles on eBay and Mercari and see available market references alongside each listing.  Compare condition and variant, and check the original listing before purchasing.
 
 **Site:** [dealdex.net](https://dealdex.net) · **From:** [Simple With Us](https://simplewithus.com/)
 
 Website name: **DealDex**.  Android and iPhone apps scan on the device.  They do not wrap the website.  API keys live on the phone; scanning never sends one and the scan endpoint refuses a keys payload outright.  The only time a key leaves the phone is an explicit Push Phone Keys to Account.  A scan on the **website** runs on the server, so keys saved in the browser are sent with the request; if you want no key to leave your device, use the phone apps.  Sign-in is optional if you want an encrypted backup.
+
+## Screenshots
+
+[DealDex product page](https://simplewithus.com/dealdex/) for platform availability and more context.
+
+<img src="https://raw.githubusercontent.com/Simple-With-Us/Simple-With-Us/80606665506490320bd66b50dd3ef053a13632b2/assets/screenshots/dealdex/scan-results.webp" width="760" alt="DealDex example scan with listing prices and market comparisons">
+
+Example market scan comparing listing prices with available reference prices. Reference capture; interface details may have changed.
 
 ## Source of truth
 
