@@ -1,6 +1,6 @@
 ## 2026-12-08 MA — DD-366: Auto-Buy Caps Hold Across Runner Ticks
 
-The scan-runner now rebuilds its auto-buy spend ledger from this month's persisted `scan_runs` before evaluating rows, so the daily and monthly caps hold across the one-minute ticks instead of resetting every tick.  Only non-dry-run runs count as spend.  The runner stays dry-run-only; no real purchase path was added, and the per-listing cross-tick cooldown still needs an attempts table that lands with the Order API work.  Rollout: `docs/rollouts/2026-12-08-dd366-cross-tick-cap-ledger.md`.  Branch: `Muse-Assist/dd366-ledger-hydration`.
+The scan-runner now rebuilds its auto-buy spend ledger from this month's persisted `scan_runs` before evaluating rows, so the daily and monthly caps hold across the one-minute ticks instead of resetting every tick. Only non-dry-run runs count as spend. The runner stays dry-run-only; no real purchase path was added, and the per-listing cross-tick cooldown still needs an attempts table that lands with the Order API work. Rollout: `docs/rollouts/2026-12-08-dd366-cross-tick-cap-ledger.md`. Branch: `Muse-Assist/dd366-ledger-hydration`.
 
 ## 2026-11-25 ZC — Fleet-Wide PR Title Header Rule ([OPS-1122](https://linear.app/simple-with-us/issue/OPS-1122))
 

@@ -71,7 +71,8 @@ export function evaluateAutoBuy(
   const allInCents = allInCentsOf(row);
   if (!cfg.enabled) return reject(row, allInCents, "disabled");
   if (cfg.marketplace !== "ebay") return reject(row, allInCents, "marketplace-not-supported");
-  if (!rule.marketplaces.includes("ebay")) return reject(row, allInCents, "marketplace-not-in-rule");
+  if (!rule.marketplaces.includes("ebay"))
+    return reject(row, allInCents, "marketplace-not-in-rule");
   if (!rule.marketplaces.includes(row.listing.marketplace))
     return reject(row, allInCents, "marketplace-not-in-rule");
 
@@ -171,9 +172,16 @@ export function previewAutoBuy(
     spentTodayCents: 0,
     spentThisMonthCents: 0,
   },
-): { accepted: ScoredListing[]; rejected: Array<{ row: ScoredListing; reason: AutoBuyRejectReason; allInCents: number | null }> } {
+): {
+  accepted: ScoredListing[];
+  rejected: Array<{ row: ScoredListing; reason: AutoBuyRejectReason; allInCents: number | null }>;
+} {
   const accepted: ScoredListing[] = [];
-  const rejected: Array<{ row: ScoredListing; reason: AutoBuyRejectReason; allInCents: number | null }> = [];
+  const rejected: Array<{
+    row: ScoredListing;
+    reason: AutoBuyRejectReason;
+    allInCents: number | null;
+  }> = [];
   for (const row of rows) {
     const d = evaluateAutoBuy(rule, row, now, ledger);
     if (d.kind === "accept") {
@@ -186,7 +194,11 @@ export function previewAutoBuy(
   return { accepted, rejected };
 }
 
-function reject(row: ScoredListing, allInCents: number | null, reason: AutoBuyRejectReason): AutoBuyDecision {
+function reject(
+  row: ScoredListing,
+  allInCents: number | null,
+  reason: AutoBuyRejectReason,
+): AutoBuyDecision {
   return { kind: "reject", reason, row, allInCents };
 }
 

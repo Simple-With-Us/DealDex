@@ -15,7 +15,10 @@ import {
   previewAutoBuy,
 } from "./auto-buy";
 
-function rule(overrides: Partial<AlertRule["autoBuy"]> = {}, rest: Partial<AlertRule> = {}): AlertRule {
+function rule(
+  overrides: Partial<AlertRule["autoBuy"]> = {},
+  rest: Partial<AlertRule> = {},
+): AlertRule {
   return {
     id: "rule-1",
     enabled: true,
@@ -90,7 +93,13 @@ function fullParsed(over: Partial<ParsedListing> = {}): ParsedListing {
   };
 }
 
-function row(over: { listing?: Partial<ScoredListing["listing"]>; appraisal?: Partial<Appraisal> | null; parsed?: Partial<ParsedListing>; } = {}): ScoredListing {
+function row(
+  over: {
+    listing?: Partial<ScoredListing["listing"]>;
+    appraisal?: Partial<Appraisal> | null;
+    parsed?: Partial<ParsedListing>;
+  } = {},
+): ScoredListing {
   const listing = {
     id: "v1|1|0",
     marketplace: "ebay" as const,
