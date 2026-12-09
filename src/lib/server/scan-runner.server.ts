@@ -28,7 +28,7 @@ import { scanAndScore } from "@/lib/marketplaces/scan";
 import { type AlertRule, type AutoBuyConfig } from "@/lib/alerts/types";
 import { listingMatchesRule } from "@/lib/alerts/match";
 import type { ScanSource } from "@/lib/marketplaces/types";
-import { evaluateAutoBuy } from "./auto-buy";
+import { evaluateAutoBuy, ledgerFromScanRuns, monthBoundary } from "./auto-buy";
 import {
   loadAlertRules,
   persistAlertRun,
@@ -256,11 +256,17 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
             userProxyUrl: userCreds.proxy_url_override,
           });
           const scored = scanResult.rows;
-          const ledger = {
-            recentListingIds: new Map<string, number>(),
-            spentTodayCents: 0,
-            spentThisMonthCents: 0,
-          };
+          // Hydrate the spend ledger from this month's persisted runs so
+          // the daily / monthly caps hold across ticks (the runner ticks
+          // once a minute; a zeroed ledger would enforce the caps per
+          // tick, not per day / month).  Dry-run runs bought nothing and
+          // do not count as spend — see ledgerFromScanRuns.
+          const spendRuns = await listScanRunsSince(
+            rawRule.user_id,
+            rule.id,
+            monthBoundary(ruleStartedAt),
+          );
+          const ledger = ledgerFromScanRuns(spendRuns, ruleStartedAt);
           let accepted = 0;
           let rejected = 0;
           let totalCents = 0;

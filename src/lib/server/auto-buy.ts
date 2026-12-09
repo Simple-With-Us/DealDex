@@ -108,6 +108,51 @@ export function evaluateAutoBuy(
   return { kind: "accept", reason: "ok", row, allInCents };
 }
 
+/** Minimal shape of a persisted scan run needed to rebuild spend totals. */
+export type ScanRunSpendRow = {
+  started_at: string;
+  total_cents: number;
+  dry_run: boolean;
+};
+
+/**
+ * Rebuild the spend ledger from persisted scan runs.
+ *
+ * The scan-runner ticks once a minute, so a ledger that starts at zero on
+ * every tick would enforce the daily / monthly caps per tick instead of
+ * per day / per month — the guardrail in the header above ("never spend
+ * more than the user-configured per-day limit") only holds if prior runs
+ * count.  Only non-dry-run runs are spend: a dry-run run bought nothing,
+ * so counting its accepted total would block a first real purchase after
+ * a day of previews.  Rows with an unparseable start time or a negative
+ * total are ignored rather than trusted.
+ *
+ * `recentListingIds` stays empty: scan_runs does not record which listing
+ * ids a run accepted, so the per-listing cooldown cannot be rebuilt from
+ * scan history.  It is enforced within a tick by applyAutoBuy and across
+ * ticks by the runner's per-rule coolHours gate; rebuilding it per listing
+ * needs an attempts table, which lands with the Order API work.
+ */
+export function ledgerFromScanRuns(runs: ScanRunSpendRow[], now: number): AutoBuyLedger {
+  const ledger: AutoBuyLedger = {
+    recentListingIds: new Map(),
+    spentTodayCents: 0,
+    spentThisMonthCents: 0,
+  };
+  const dayStart = defaultDayBoundary(now);
+  const monthStart = defaultMonthBoundary(now);
+  for (const run of runs) {
+    if (run.dry_run) continue;
+    const total = Number(run.total_cents);
+    if (!Number.isFinite(total) || total <= 0) continue;
+    const startedAt = Date.parse(run.started_at);
+    if (!Number.isFinite(startedAt)) continue;
+    if (startedAt >= monthStart) ledger.spentThisMonthCents += total;
+    if (startedAt >= dayStart) ledger.spentTodayCents += total;
+  }
+  return ledger;
+}
+
 /** Mutates the ledger with an accepted decision so back-to-back evals stay honest. */
 export function applyAutoBuy(decision: AutoBuyDecision, ledger: AutoBuyLedger, now: number): void {
   if (decision.kind !== "accept") return;

@@ -1,3 +1,7 @@
+## 2026-12-08 MA — DD-366: Auto-Buy Caps Hold Across Runner Ticks
+
+The scan-runner now rebuilds its auto-buy spend ledger from this month's persisted `scan_runs` before evaluating rows, so the daily and monthly caps hold across the one-minute ticks instead of resetting every tick.  Only non-dry-run runs count as spend.  The runner stays dry-run-only; no real purchase path was added, and the per-listing cross-tick cooldown still needs an attempts table that lands with the Order API work.  Rollout: `docs/rollouts/2026-12-08-dd366-cross-tick-cap-ledger.md`.  Branch: `Muse-Assist/dd366-ledger-hydration`.
+
 ## 2026-11-25 ZC — Fleet-Wide PR Title Header Rule ([OPS-1122](https://linear.app/simple-with-us/issue/OPS-1122))
 
 States the owner ruling (November 26, 2026) that every PR title begins with the compact lettered fleet header for the session that opened the PR (`[<SEAT>:` + three U+200A + `<PAIR>.<GEN>.<HOST>]`), then one ASCII space, then the human title; the title header is never omitted and never stacked under a formatter prefix.  PR descriptions and comments keep carrying the header as their first line.  Rollout: `docs/rollouts/2026-11-25-ops-1122-pr-title-headers.md`.  Canonical definition: AI-Fleet-Coordinator `FLEET-PROTOCOL.md`.

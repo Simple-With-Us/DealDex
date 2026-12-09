@@ -8,7 +8,10 @@ import {
   AUTO_BUY_PRICE_CENTS_MIN,
   applyAutoBuy,
   clampAutoBuy,
+  dayBoundary,
   evaluateAutoBuy,
+  ledgerFromScanRuns,
+  monthBoundary,
   previewAutoBuy,
 } from "./auto-buy";
 
@@ -287,5 +290,63 @@ describe("clampAutoBuy", () => {
     assert.equal(cfg.maxPriceCents, 5000);
     assert.equal(cfg.dryRun, true);
     assert.equal(cfg.marketplace, "ebay");
+  });
+});
+describe("ledgerFromScanRuns — cross-tick cap hydration (DD-366)", () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it("sums non-dry-run totals into today and month windows", () => {
+    const runs = [
+      { started_at: iso(dayBoundary(NOW) + 60_000), total_cents: 3000, dry_run: false },
+      { started_at: iso(monthBoundary(NOW) + 60_000), total_cents: 2000, dry_run: false },
+    ];
+    // The month-window row may also fall inside today depending on the
+    // calendar; assert against the boundaries rather than fixed numbers
+    // for the month total, and exactly for the split when it does not.
+    const led = ledgerFromScanRuns(runs, NOW);
+    const monthRowAlsoToday = monthBoundary(NOW) + 60_000 >= dayBoundary(NOW);
+    assert.equal(led.spentThisMonthCents, 5000);
+    assert.equal(led.spentTodayCents, monthRowAlsoToday ? 5000 : 3000);
+    assert.equal(led.recentListingIds.size, 0);
+  });
+
+  it("never counts dry-run runs as spend", () => {
+    const runs = [{ started_at: iso(NOW - 60_000), total_cents: 9000, dry_run: true }];
+    const led = ledgerFromScanRuns(runs, NOW);
+    assert.equal(led.spentTodayCents, 0);
+    assert.equal(led.spentThisMonthCents, 0);
+  });
+
+  it("ignores rows before the month boundary and rows with bad data", () => {
+    const runs = [
+      { started_at: iso(monthBoundary(NOW) - 60_000), total_cents: 7000, dry_run: false },
+      { started_at: "not-a-date", total_cents: 7000, dry_run: false },
+      { started_at: iso(NOW - 60_000), total_cents: -500, dry_run: false },
+    ];
+    const led = ledgerFromScanRuns(runs, NOW);
+    assert.equal(led.spentTodayCents, 0);
+    assert.equal(led.spentThisMonthCents, 0);
+  });
+
+  it("a hydrated ledger makes evaluateAutoBuy enforce the daily cap across ticks", () => {
+    // A prior real run today already spent 8000 of the 10000 daily cap;
+    // the default fixture row costs 2500 all-in, so it must be rejected
+    // even though this tick's own ledger started empty.
+    const runs = [{ started_at: iso(NOW - 3_600_000), total_cents: 8000, dry_run: false }];
+    const led = ledgerFromScanRuns(runs, NOW);
+    const d = evaluateAutoBuy(rule(), row(), NOW, led);
+    assert.equal(d.kind, "reject");
+    if (d.kind === "reject") assert.equal(d.reason, "daily-cap-reached");
+  });
+
+  it("a hydrated ledger makes evaluateAutoBuy enforce the monthly cap across ticks", () => {
+    // Spend earlier this month (not today) fills the monthly cap.
+    const earlierThisMonth = monthBoundary(NOW) + 60_000;
+    assert.ok(earlierThisMonth < dayBoundary(NOW) || dayBoundary(NOW) === monthBoundary(NOW));
+    const runs = [{ started_at: iso(earlierThisMonth), total_cents: 49000, dry_run: false }];
+    const led = ledgerFromScanRuns(runs, NOW);
+    const d = evaluateAutoBuy(rule({ maxDailyCents: 1_000_000 }), row(), NOW, led);
+    assert.equal(d.kind, "reject");
+    if (d.kind === "reject") assert.equal(d.reason, "monthly-cap-reached");
   });
 });
