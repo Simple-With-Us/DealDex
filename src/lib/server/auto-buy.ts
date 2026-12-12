@@ -21,6 +21,15 @@
  *      `autoBuy.coolHours` (idempotency).
  *   6. Never auto-buy when the per-day / per-month total spend would
  *      exceed the cap.
+ *   7. Never dispatch on a preview price alone: the final all-in quote
+ *      (eBay checkout `pricingSummary.total`) must bind against the cap
+ *      at dispatch time — see bindFinalQuote.  A final total above the
+ *      cap, or a missing / changed / unbindable final quote, refuses.
+ *   8. One card per buyer account per day across all of the buyer's
+ *      filters (Jet's recorded phase-2 default), claimed atomically in
+ *      the dry-run evaluation through a shared reservation book — see
+ *      tryReserve.  Two filters in the same run cannot both claim the
+ *      card slot or spend the same remaining daily / monthly budget.
  *
  * Every accept/reject decision returns a `reason` so the dry-run preview
  * is auditable: the user sees WHY each row was kept or skipped.
@@ -159,6 +168,195 @@ export function applyAutoBuy(decision: AutoBuyDecision, ledger: AutoBuyLedger, n
   ledger.recentListingIds.set(decision.row.listing.id, now);
   ledger.spentTodayCents += decision.allInCents;
   ledger.spentThisMonthCents += decision.allInCents;
+}
+
+export type FinalQuoteRefusal =
+  | "final-quote-missing"
+  | "final-quote-over-cap"
+  | "final-quote-changed";
+
+export type FinalQuoteBinding =
+  | { kind: "bound"; previewAllInCents: number; finalTotalCents: number; capCents: number }
+  | {
+      kind: "refused";
+      reason: FinalQuoteRefusal;
+      previewAllInCents: number;
+      finalTotalCents: number | null;
+      capCents: number;
+    };
+
+/**
+ * Bind the final all-in quote against the buyer's cap (phase-2 criterion 1).
+ *
+ * The scan-time preview prices a row from the listing (price + shipping),
+ * but eBay's checkout session is authoritative: its `pricingSummary.total`
+ * is the amount that would actually be charged.  This pure check is the
+ * last decision-layer gate before any (future) dispatch: the dispatch may
+ * proceed only when the final total is present, unchanged from the
+ * preview the caps were evaluated against, and within the cap.  Every
+ * other outcome fails closed:
+ *
+ *   - final total missing, non-finite, or non-positive → "final-quote-missing"
+ *     (a zero or negative total is unbindable, not a bargain);
+ *   - final total above the cap → "final-quote-over-cap" (the $94 preview
+ *     with a $101 final total against a $100 cap refuses here);
+ *   - final total different from the preview all-in → "final-quote-changed"
+ *     (the buyer authorized the previewed amount, not a repriced one).
+ *
+ * Pure — no IO.  The caller reads the final total from the checkout
+ * session (see finalTotalCentsFromPricingSummary) and passes it in.
+ */
+export function bindFinalQuote(input: {
+  previewAllInCents: number;
+  finalTotalCents: number | null | undefined;
+  capCents: number;
+}): FinalQuoteBinding {
+  const { previewAllInCents, capCents } = input;
+  const raw = input.finalTotalCents;
+  const finalTotalCents =
+    typeof raw === "number" && Number.isFinite(raw) ? Math.round(raw) : null;
+  if (finalTotalCents == null || finalTotalCents <= 0)
+    return {
+      kind: "refused",
+      reason: "final-quote-missing",
+      previewAllInCents,
+      finalTotalCents,
+      capCents,
+    };
+  if (finalTotalCents > capCents)
+    return {
+      kind: "refused",
+      reason: "final-quote-over-cap",
+      previewAllInCents,
+      finalTotalCents,
+      capCents,
+    };
+  if (finalTotalCents !== previewAllInCents)
+    return {
+      kind: "refused",
+      reason: "final-quote-changed",
+      previewAllInCents,
+      finalTotalCents,
+      capCents,
+    };
+  return { kind: "bound", previewAllInCents, finalTotalCents, capCents };
+}
+
+/**
+ * Read the final all-in total (cents) out of an eBay checkout
+ * `pricingSummary` object.  The Buy APIs model `total` as a Money object
+ * (`{ value: "101.00", currency: "USD" }`); a bare string / number total
+ * is also accepted.  Returns null when the total is absent or unparseable
+ * so bindFinalQuote fails closed on it.
+ */
+export function finalTotalCentsFromPricingSummary(summary: unknown): number | null {
+  if (!summary || typeof summary !== "object") return null;
+  const total = (summary as { total?: unknown }).total;
+  const value =
+    total && typeof total === "object" ? (total as { value?: unknown }).value : total;
+  const dollars =
+    typeof value === "string" ? Number(value) : typeof value === "number" ? value : NaN;
+  if (!Number.isFinite(dollars) || dollars <= 0) return null;
+  return Math.round(dollars * 100);
+}
+
+export type AutoBuyReservation = {
+  listingId: string;
+  ruleId: string;
+  allInCents: number;
+  reservedAtMs: number;
+};
+
+export type ReservationRefusal =
+  | "listing-already-reserved"
+  | "card-slot-claimed"
+  | "daily-cap-reached"
+  | "monthly-cap-reached";
+
+export type ReservationAttempt =
+  | { kind: "reserved"; reservation: AutoBuyReservation }
+  | { kind: "refused"; reason: ReservationRefusal; listingId: string };
+
+/**
+ * One buyer's reservations for a single runner evaluation pass, shared
+ * across every filter (rule) the pass evaluates for that buyer.
+ *
+ * This is the decision-layer half of phase-2 criterion 2 (atomic
+ * reservation across contenders).  The per-rule ledger in evaluateAutoBuy
+ * is hydrated per rule_id, so two overlapping saved filters for the same
+ * buyer each saw a separate ledger and neither saw the other's accepts.
+ * A shared book closes that gap inside a run: the first accepted
+ * candidate reserves its amount against the shared daily / monthly
+ * totals AND claims the buyer's single card slot for the day — Jet's
+ * recorded default (criterion 5) is one card per buyer account per day
+ * across filters, not one per filter.
+ *
+ * The book is in-memory for one pass only.  Persisting reservations so
+ * the claim survives across ticks and restarts needs the attempts table
+ * that lands with the Order API work; day boundaries here follow the
+ * same server-local default as the spend ledger (an explicit buyer
+ * timezone is a recorded phase-2 remainder, not applied in this layer).
+ */
+export type ReservationBook = {
+  /** Reservations made in this pass, keyed by listing id. */
+  reservations: Map<string, AutoBuyReservation>;
+  /** Cents reserved so far today in this pass (seedable with today's earlier reservations). */
+  reservedTodayCents: number;
+  /** Cents reserved so far this month in this pass. */
+  reservedThisMonthCents: number;
+  /** Rule id that claimed today's single card slot, or null while the slot is free. */
+  cardClaimedByRuleId: string | null;
+};
+
+export function createReservationBook(
+  seed: {
+    reservedTodayCents?: number;
+    reservedThisMonthCents?: number;
+    cardClaimedByRuleId?: string | null;
+  } = {},
+): ReservationBook {
+  return {
+    reservations: new Map(),
+    reservedTodayCents: seed.reservedTodayCents ?? 0,
+    reservedThisMonthCents: seed.reservedThisMonthCents ?? 0,
+    cardClaimedByRuleId: seed.cardClaimedByRuleId ?? null,
+  };
+}
+
+/**
+ * Atomically claim a reservation in the shared book for an accepted
+ * candidate.  Pure bookkeeping — no IO; the check-and-claim is a single
+ * synchronous step, so two contenders evaluated back to back in the same
+ * pass cannot both win the card slot or spend the same remaining budget.
+ * The card slot is checked before the budgets: it is the scarcest shared
+ * resource (exactly one per buyer per day), so once any filter has
+ * claimed it, every later candidate for that buyer refuses with
+ * "card-slot-claimed" regardless of its own filter's caps.
+ */
+export function tryReserve(
+  book: ReservationBook,
+  input: { rule: AlertRule; listingId: string; allInCents: number; now: number },
+): ReservationAttempt {
+  const { rule, listingId, allInCents, now } = input;
+  if (book.reservations.has(listingId))
+    return { kind: "refused", reason: "listing-already-reserved", listingId };
+  if (book.cardClaimedByRuleId != null)
+    return { kind: "refused", reason: "card-slot-claimed", listingId };
+  if (book.reservedTodayCents + allInCents > rule.autoBuy.maxDailyCents)
+    return { kind: "refused", reason: "daily-cap-reached", listingId };
+  if (book.reservedThisMonthCents + allInCents > rule.autoBuy.maxMonthlyCents)
+    return { kind: "refused", reason: "monthly-cap-reached", listingId };
+  const reservation: AutoBuyReservation = {
+    listingId,
+    ruleId: rule.id,
+    allInCents,
+    reservedAtMs: now,
+  };
+  book.reservations.set(listingId, reservation);
+  book.reservedTodayCents += allInCents;
+  book.reservedThisMonthCents += allInCents;
+  book.cardClaimedByRuleId = rule.id;
+  return { kind: "reserved", reservation };
 }
 
 /** Convenience: run the decision loop over a scored set and return accepted rows. */
