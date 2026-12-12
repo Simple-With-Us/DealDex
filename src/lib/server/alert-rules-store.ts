@@ -153,6 +153,26 @@ export async function listScanRunsSince(
   `;
 }
 
+/**
+ * All of a user's scan runs since a timestamp, across every rule.  The
+ * scan-runner seeds the buyer's shared reservation book from these so
+ * the cross-filter daily / monthly budgets start from the buyer's
+ * persisted spend, not from zero (DD-366).
+ */
+export async function listUserScanRunsSince(
+  userId: string,
+  sinceMs: number,
+): Promise<ScanRunRow[]> {
+  const sql = await getSql();
+  const cutoff = new Date(sinceMs).toISOString();
+  return sql<ScanRunRow>`
+    select * from scan_runs
+    where user_id = ${userId}
+      and started_at >= ${cutoff}
+    order by started_at desc
+  `;
+}
+
 export async function listRecentScanRuns(userId: string, limit = 20): Promise<ScanRunRow[]> {
   const sql = await getSql();
   return sql<ScanRunRow>`

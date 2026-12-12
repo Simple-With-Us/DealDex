@@ -30,10 +30,10 @@ import { listingMatchesRule } from "@/lib/alerts/match";
 import type { ScanSource } from "@/lib/marketplaces/types";
 import {
   bindFinalQuote,
-  createReservationBook,
   evaluateAutoBuy,
   ledgerFromScanRuns,
   monthBoundary,
+  reservationBookFromScanRuns,
   tryReserve,
   type FinalQuoteRefusal,
   type ReservationBook,
@@ -44,6 +44,7 @@ import {
   persistAlertRun,
   persistScanRun,
   listScanRunsSince,
+  listUserScanRunsSince,
   type AlertRuleRow,
 } from "./alert-rules-store";
 import { SCAN_SPAN, withScanSpan } from "@/lib/observability/sentry-server";
@@ -312,7 +313,16 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
           const ledger = ledgerFromScanRuns(spendRuns, ruleStartedAt);
           let book = reservationBooks.get(rawRule.user_id);
           if (!book) {
-            book = createReservationBook();
+            // Seed the shared book from the buyer's persisted spend
+            // across ALL of their rules, so the cross-filter budgets
+            // start from what the buyer already spent today / this
+            // month — a zeroed book would let one filter's persisted
+            // spend be re-reserved through another filter.
+            const userSpendRuns = await listUserScanRunsSince(
+              rawRule.user_id,
+              monthBoundary(ruleStartedAt),
+            );
+            book = reservationBookFromScanRuns(userSpendRuns, ruleStartedAt);
             reservationBooks.set(rawRule.user_id, book);
           }
           let accepted = 0;

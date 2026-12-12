@@ -16,6 +16,7 @@ import {
   ledgerFromScanRuns,
   monthBoundary,
   previewAutoBuy,
+  reservationBookFromScanRuns,
   tryReserve,
 } from "./auto-buy";
 
@@ -497,5 +498,52 @@ describe("tryReserve — cross-filter reservation (DD-366 phase 2)", () => {
     assert.equal(book.reservedTodayCents, 8000);
     assert.equal(book.reservedThisMonthCents, 0);
     assert.equal(book.cardClaimedByRuleId, null);
+  });
+});
+
+describe("reservationBookFromScanRuns — buyer-wide seed (DD-366 phase 2)", () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it("seeds the shared budgets from the buyer's persisted non-dry-run spend", () => {
+    const runs = [
+      { started_at: iso(NOW - 3_600_000), total_cents: 6000, dry_run: false },
+      { started_at: iso(NOW - 1_800_000), total_cents: 9000, dry_run: true },
+    ];
+    const book = reservationBookFromScanRuns(runs, NOW);
+    assert.equal(book.reservedTodayCents, 6000);
+    assert.equal(book.reservedThisMonthCents, 6000);
+    assert.equal(book.cardClaimedByRuleId, null);
+    assert.equal(book.reservations.size, 0);
+  });
+
+  it("persisted spend through one filter shrinks what another filter can reserve", () => {
+    // $60 of today's $100 daily cap already spent (persisted, any rule);
+    // a $30 candidate from a second filter reserves, leaving the shared
+    // budget at $90 — and the card slot is then claimed for the pass.
+    const book = reservationBookFromScanRuns(
+      [{ started_at: iso(NOW - 3_600_000), total_cents: 6000, dry_run: false }],
+      NOW,
+    );
+    const filterB = rule({ maxDailyCents: 10000 }, { id: "rule-b" });
+    const ok = tryReserve(book, { rule: filterB, listingId: "card-1", allInCents: 3000, now: NOW });
+    assert.equal(ok.kind, "reserved");
+    assert.equal(book.reservedTodayCents, 9000);
+    // The next candidate from any other filter now refuses: the card
+    // slot is claimed for this pass.
+    const filterA = rule({ maxDailyCents: 10000 }, { id: "rule-a" });
+    const no = tryReserve(book, { rule: filterA, listingId: "card-2", allInCents: 2000, now: NOW });
+    assert.equal(no.kind, "refused");
+    if (no.kind === "refused") assert.equal(no.reason, "card-slot-claimed");
+  });
+
+  it("persisted spend alone can exhaust the shared daily budget for every filter", () => {
+    const book = reservationBookFromScanRuns(
+      [{ started_at: iso(NOW - 3_600_000), total_cents: 8500, dry_run: false }],
+      NOW,
+    );
+    const filterB = rule({ maxDailyCents: 10000 }, { id: "rule-b" });
+    const attempt = tryReserve(book, { rule: filterB, listingId: "card-1", allInCents: 3000, now: NOW });
+    assert.equal(attempt.kind, "refused");
+    if (attempt.kind === "refused") assert.equal(attempt.reason, "daily-cap-reached");
   });
 });

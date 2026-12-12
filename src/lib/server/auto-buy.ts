@@ -250,10 +250,10 @@ export function bindFinalQuote(input: {
  * so bindFinalQuote fails closed on it.
  */
 export function finalTotalCentsFromPricingSummary(summary: unknown): number | null {
-  if (!summary || typeof summary !== "object") return null;
-  const total = (summary as { total?: unknown }).total;
-  const value =
-    total && typeof total === "object" ? (total as { value?: unknown }).value : total;
+  if (!summary || typeof summary !== "object" || !("total" in summary)) return null;
+  const total: unknown = summary.total;
+  let value: unknown = total;
+  if (total && typeof total === "object" && "value" in total) value = total.value;
   const dollars =
     typeof value === "string" ? Number(value) : typeof value === "number" ? value : NaN;
   if (!Number.isFinite(dollars) || dollars <= 0) return null;
@@ -291,8 +291,10 @@ export type ReservationAttempt =
  * recorded default (criterion 5) is one card per buyer account per day
  * across filters, not one per filter.
  *
- * The book is in-memory for one pass only.  Persisting reservations so
- * the claim survives across ticks and restarts needs the attempts table
+ * The book is in-memory for one pass only, seeded at pass start from the
+ * buyer's persisted spend across all of their rules
+ * (reservationBookFromScanRuns).  Persisting the reservations themselves
+ * so a claim survives across ticks and restarts needs the attempts table
  * that lands with the Order API work; day boundaries here follow the
  * same server-local default as the spend ledger (an explicit buyer
  * timezone is a recorded phase-2 remainder, not applied in this layer).
@@ -321,6 +323,31 @@ export function createReservationBook(
     reservedThisMonthCents: seed.reservedThisMonthCents ?? 0,
     cardClaimedByRuleId: seed.cardClaimedByRuleId ?? null,
   };
+}
+
+/**
+ * Seed a buyer's reservation book from the buyer's persisted scan runs
+ * across ALL of their rules (not one rule's runs), reusing the spend
+ * semantics of ledgerFromScanRuns: only non-dry-run runs count.  Without
+ * this seed the shared book would start each tick at zero and a buyer
+ * who already spent against the daily / monthly caps through one filter
+ * could reserve again through another — the budgets the reservation
+ * covers are the buyer's remaining budgets, not per-filter ones.  The
+ * card slot is deliberately NOT seeded from spend: scan_runs records
+ * accepted totals, not card claims, and in the dry-run-only runner a
+ * non-dry-run evaluation record is not a purchase, so treating it as a
+ * claimed card would refuse every later candidate on a claim that never
+ * happened.  The slot is claimed by reservations in the pass itself.
+ */
+export function reservationBookFromScanRuns(
+  runs: ScanRunSpendRow[],
+  now: number,
+): ReservationBook {
+  const ledger = ledgerFromScanRuns(runs, now);
+  return createReservationBook({
+    reservedTodayCents: ledger.spentTodayCents,
+    reservedThisMonthCents: ledger.spentThisMonthCents,
+  });
 }
 
 /**
