@@ -7,12 +7,16 @@ import {
   AUTO_BUY_COOL_HOURS_MAX,
   AUTO_BUY_PRICE_CENTS_MIN,
   applyAutoBuy,
+  bindFinalQuote,
   clampAutoBuy,
+  createReservationBook,
   dayBoundary,
   evaluateAutoBuy,
+  finalTotalCentsFromPricingSummary,
   ledgerFromScanRuns,
   monthBoundary,
   previewAutoBuy,
+  tryReserve,
 } from "./auto-buy";
 
 function rule(overrides: Partial<AlertRule["autoBuy"]> = {}, rest: Partial<AlertRule> = {}): AlertRule {
@@ -348,5 +352,150 @@ describe("ledgerFromScanRuns — cross-tick cap hydration (DD-366)", () => {
     const d = evaluateAutoBuy(rule({ maxDailyCents: 1_000_000 }), row(), NOW, led);
     assert.equal(d.kind, "reject");
     if (d.kind === "reject") assert.equal(d.reason, "monthly-cap-reached");
+  });
+});
+
+describe("bindFinalQuote — final all-in quote binding (DD-366 phase 2)", () => {
+  it("refuses the $94 preview / $101 final case against a $100 cap", () => {
+    const b = bindFinalQuote({ previewAllInCents: 9400, finalTotalCents: 10100, capCents: 10000 });
+    assert.equal(b.kind, "refused");
+    if (b.kind === "refused") {
+      assert.equal(b.reason, "final-quote-over-cap");
+      assert.equal(b.finalTotalCents, 10100);
+      assert.equal(b.previewAllInCents, 9400);
+      assert.equal(b.capCents, 10000);
+    }
+  });
+
+  it("binds when the final total matches the preview and is within the cap", () => {
+    const b = bindFinalQuote({ previewAllInCents: 9400, finalTotalCents: 9400, capCents: 10000 });
+    assert.equal(b.kind, "bound");
+    if (b.kind === "bound") assert.equal(b.finalTotalCents, 9400);
+  });
+
+  it("binds at exactly the cap", () => {
+    const b = bindFinalQuote({ previewAllInCents: 10000, finalTotalCents: 10000, capCents: 10000 });
+    assert.equal(b.kind, "bound");
+  });
+
+  it("fails closed when the final total is missing or unbindable", () => {
+    for (const finalTotalCents of [null, undefined, NaN, 0, -500]) {
+      const b = bindFinalQuote({ previewAllInCents: 9400, finalTotalCents, capCents: 10000 });
+      assert.equal(b.kind, "refused");
+      if (b.kind === "refused") assert.equal(b.reason, "final-quote-missing");
+    }
+  });
+
+  it("fails closed when the final total changed from the preview, even under the cap", () => {
+    const b = bindFinalQuote({ previewAllInCents: 9400, finalTotalCents: 9500, capCents: 10000 });
+    assert.equal(b.kind, "refused");
+    if (b.kind === "refused") assert.equal(b.reason, "final-quote-changed");
+  });
+});
+
+describe("finalTotalCentsFromPricingSummary (DD-366 phase 2)", () => {
+  it("reads a Money-shaped pricingSummary.total into cents", () => {
+    assert.equal(
+      finalTotalCentsFromPricingSummary({ total: { value: "101.00", currency: "USD" } }),
+      10100,
+    );
+    assert.equal(finalTotalCentsFromPricingSummary({ total: { value: "94.00" } }), 9400);
+  });
+
+  it("accepts a bare string or number total", () => {
+    assert.equal(finalTotalCentsFromPricingSummary({ total: "94.00" }), 9400);
+    assert.equal(finalTotalCentsFromPricingSummary({ total: 94 }), 9400);
+  });
+
+  it("returns null for absent or unparseable totals so the binding fails closed", () => {
+    assert.equal(finalTotalCentsFromPricingSummary(null), null);
+    assert.equal(finalTotalCentsFromPricingSummary({}), null);
+    assert.equal(finalTotalCentsFromPricingSummary({ total: { value: "soon" } }), null);
+    assert.equal(finalTotalCentsFromPricingSummary({ total: { value: "0.00" } }), null);
+  });
+
+  it("end to end: a $101 pricingSummary total refuses against the $100 cap", () => {
+    const finalTotalCents = finalTotalCentsFromPricingSummary({
+      total: { value: "101.00", currency: "USD" },
+    });
+    const b = bindFinalQuote({ previewAllInCents: 9400, finalTotalCents, capCents: 10000 });
+    assert.equal(b.kind, "refused");
+    if (b.kind === "refused") assert.equal(b.reason, "final-quote-over-cap");
+  });
+});
+
+describe("tryReserve — cross-filter reservation (DD-366 phase 2)", () => {
+  it("Jet's case: $40 left, two $30 contenders across filters — at most one reservation", () => {
+    // Daily cap $100 with $60 already reserved today leaves $40; two
+    // overlapping filters each present a $30 candidate.
+    const book = createReservationBook({ reservedTodayCents: 6000 });
+    const filterA = rule({ maxDailyCents: 10000 }, { id: "rule-a" });
+    const filterB = rule({ maxDailyCents: 10000 }, { id: "rule-b" });
+    const first = tryReserve(book, { rule: filterA, listingId: "card-1", allInCents: 3000, now: NOW });
+    assert.equal(first.kind, "reserved");
+    const second = tryReserve(book, { rule: filterB, listingId: "card-2", allInCents: 3000, now: NOW });
+    assert.equal(second.kind, "refused");
+    if (second.kind === "refused") assert.equal(second.reason, "card-slot-claimed");
+    assert.equal(book.reservations.size, 1);
+    assert.equal(book.reservedTodayCents, 9000);
+    assert.equal(book.cardClaimedByRuleId, "rule-a");
+  });
+
+  it("one card per buyer per day across filters, even when both filters have huge caps", () => {
+    const book = createReservationBook();
+    const filterA = rule({ maxDailyCents: 1_000_000, maxMonthlyCents: 10_000_000 }, { id: "rule-a" });
+    const filterB = rule({ maxDailyCents: 1_000_000, maxMonthlyCents: 10_000_000 }, { id: "rule-b" });
+    assert.equal(
+      tryReserve(book, { rule: filterA, listingId: "card-1", allInCents: 2000, now: NOW }).kind,
+      "reserved",
+    );
+    const second = tryReserve(book, { rule: filterB, listingId: "card-2", allInCents: 2000, now: NOW });
+    assert.equal(second.kind, "refused");
+    if (second.kind === "refused") assert.equal(second.reason, "card-slot-claimed");
+  });
+
+  it("the shared book enforces the daily budget across filters, not per filter", () => {
+    // $80 already reserved today against a $100 daily cap leaves $20; a
+    // $30 candidate from a second filter refuses on the shared budget
+    // even though that filter's own ledger is empty and the card slot
+    // was not claimed by a reservation in this pass.
+    const book = createReservationBook({ reservedTodayCents: 8000 });
+    const filterB = rule({ maxDailyCents: 10000 }, { id: "rule-b" });
+    const attempt = tryReserve(book, { rule: filterB, listingId: "card-9", allInCents: 3000, now: NOW });
+    assert.equal(attempt.kind, "refused");
+    if (attempt.kind === "refused") assert.equal(attempt.reason, "daily-cap-reached");
+    assert.equal(book.reservations.size, 0);
+  });
+
+  it("the shared book enforces the monthly budget across filters", () => {
+    const book = createReservationBook({ reservedThisMonthCents: 49000 });
+    const filterB = rule({ maxDailyCents: 1_000_000, maxMonthlyCents: 50000 }, { id: "rule-b" });
+    const attempt = tryReserve(book, { rule: filterB, listingId: "card-9", allInCents: 3000, now: NOW });
+    assert.equal(attempt.kind, "refused");
+    if (attempt.kind === "refused") assert.equal(attempt.reason, "monthly-cap-reached");
+  });
+
+  it("the same listing cannot be reserved twice in one pass", () => {
+    const book = createReservationBook();
+    const filterA = rule({}, { id: "rule-a" });
+    assert.equal(
+      tryReserve(book, { rule: filterA, listingId: "card-1", allInCents: 2000, now: NOW }).kind,
+      "reserved",
+    );
+    const again = tryReserve(book, { rule: filterA, listingId: "card-1", allInCents: 2000, now: NOW });
+    assert.equal(again.kind, "refused");
+    if (again.kind === "refused") assert.equal(again.reason, "listing-already-reserved");
+    assert.equal(book.reservations.size, 1);
+    assert.equal(book.reservedTodayCents, 2000);
+  });
+
+  it("a refused attempt mutates nothing", () => {
+    const book = createReservationBook({ reservedTodayCents: 8000 });
+    const filterA = rule({ maxDailyCents: 10000 }, { id: "rule-a" });
+    tryReserve(book, { rule: filterA, listingId: "card-1", allInCents: 3000, now: NOW });
+    assert.equal(book.reservations.size, 0);
+    assert.equal(book.reservedTodayCents, 8000);
+    assert.equal(book.reservedThisMonthCents, 0);
+    assert.equal(book.cardClaimedByRuleId, null);
   });
 });

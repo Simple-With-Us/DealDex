@@ -28,7 +28,17 @@ import { scanAndScore } from "@/lib/marketplaces/scan";
 import { type AlertRule, type AutoBuyConfig } from "@/lib/alerts/types";
 import { listingMatchesRule } from "@/lib/alerts/match";
 import type { ScanSource } from "@/lib/marketplaces/types";
-import { evaluateAutoBuy, ledgerFromScanRuns, monthBoundary } from "./auto-buy";
+import {
+  bindFinalQuote,
+  createReservationBook,
+  evaluateAutoBuy,
+  ledgerFromScanRuns,
+  monthBoundary,
+  tryReserve,
+  type FinalQuoteRefusal,
+  type ReservationBook,
+  type ReservationRefusal,
+} from "./auto-buy";
 import {
   loadAlertRules,
   persistAlertRun,
@@ -118,6 +128,29 @@ function normalizeRunnerInput(input: RunnerInput = {}): RunnerInput {
   };
 }
 
+/** Dry-run record of the final-quote binding for one accepted candidate. */
+export type RunnerQuoteBinding = {
+  listingId: string;
+  status: "bound" | "refused";
+  reason: FinalQuoteRefusal | null;
+  previewAllInCents: number;
+  finalTotalCents: number | null;
+  capCents: number;
+};
+
+/** Dry-run record of one cross-filter reservation made in this tick. */
+export type RunnerReservation = {
+  listingId: string;
+  ruleId: string;
+  allInCents: number;
+};
+
+/** Dry-run record of one reservation refusal in this tick. */
+export type RunnerReservationRefusal = {
+  listingId: string;
+  reason: ReservationRefusal;
+};
+
 export type ScanRunnerOutput = {
   ran: number;
   skipped: number;
@@ -128,6 +161,9 @@ export type ScanRunnerOutput = {
     rejected: number;
     totalCents: number;
     error?: string;
+    quoteBindings?: RunnerQuoteBinding[];
+    reservations?: RunnerReservation[];
+    reservationRefusals?: RunnerReservationRefusal[];
   }>;
 };
 
@@ -197,6 +233,13 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
       await initAppSettings();
       const rules = await loadAlertRules();
       const cursorMs = input.cursorMs || 0;
+      // One reservation book per buyer for the whole tick, shared across
+      // that buyer's filters: the first accepted candidate reserves its
+      // amount and claims the buyer's single card slot for the day, so
+      // overlapping filters cannot both claim the same card against the
+      // daily cap.  In-memory for this tick only — persisting the claim
+      // across ticks lands with the Order API attempts table.
+      const reservationBooks = new Map<string, ReservationBook>();
 
       for (const rawRule of rules) {
         const rule = rowToAlertRule(rawRule);
@@ -267,9 +310,17 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
             monthBoundary(ruleStartedAt),
           );
           const ledger = ledgerFromScanRuns(spendRuns, ruleStartedAt);
+          let book = reservationBooks.get(rawRule.user_id);
+          if (!book) {
+            book = createReservationBook();
+            reservationBooks.set(rawRule.user_id, book);
+          }
           let accepted = 0;
           let rejected = 0;
           let totalCents = 0;
+          const quoteBindings: RunnerQuoteBinding[] = [];
+          const reservations: RunnerReservation[] = [];
+          const reservationRefusals: RunnerReservationRefusal[] = [];
           const candidateRows = scored.filter(
             (row) => row.listing.marketplace === rule.autoBuy.marketplace,
           );
@@ -280,6 +331,50 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
             }
             const d = evaluateAutoBuy(rule, row, ruleStartedAt, ledger);
             if (d.kind === "accept") {
+              // Final all-in quote binding (phase-2 criterion 1): record
+              // the binding verdict in the dry-run result.  No checkout
+              // session exists in dry-run, so there is no final
+              // pricingSummary.total to bind and the verdict records
+              // "final-quote-missing" — a future dispatch must re-run
+              // bindFinalQuote with the real final total and honor a
+              // refusal before placing any order.
+              const binding = bindFinalQuote({
+                previewAllInCents: d.allInCents,
+                finalTotalCents: null,
+                capCents: rule.autoBuy.maxPriceCents,
+              });
+              quoteBindings.push({
+                listingId: row.listing.id,
+                status: binding.kind === "bound" ? "bound" : "refused",
+                reason: binding.kind === "refused" ? binding.reason : null,
+                previewAllInCents: d.allInCents,
+                finalTotalCents: binding.finalTotalCents,
+                capCents: rule.autoBuy.maxPriceCents,
+              });
+              // Cross-filter reservation (phase-2 criteria 2 + 5): the
+              // candidate counts as this tick's dry-run accept only if
+              // it wins the shared reservation; a refusal means another
+              // filter (or an earlier row) already claimed the buyer's
+              // card slot or the shared remaining budget in this tick.
+              const attempt = tryReserve(book, {
+                rule,
+                listingId: row.listing.id,
+                allInCents: d.allInCents,
+                now: ruleStartedAt,
+              });
+              if (attempt.kind === "refused") {
+                reservationRefusals.push({
+                  listingId: row.listing.id,
+                  reason: attempt.reason,
+                });
+                rejected += 1;
+                continue;
+              }
+              reservations.push({
+                listingId: attempt.reservation.listingId,
+                ruleId: attempt.reservation.ruleId,
+                allInCents: attempt.reservation.allInCents,
+              });
               accepted += 1;
               totalCents += d.allInCents;
               ledger.recentListingIds.set(row.listing.id, ruleStartedAt);
@@ -313,6 +408,9 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
             rejected,
             totalCents,
             error: runError ?? undefined,
+            ...(quoteBindings.length ? { quoteBindings } : {}),
+            ...(reservations.length ? { reservations } : {}),
+            ...(reservationRefusals.length ? { reservationRefusals } : {}),
           });
         } catch (err) {
           const ruleFinishedAt = Date.now();
