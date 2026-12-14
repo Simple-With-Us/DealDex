@@ -8,15 +8,22 @@ import {
   AUTO_BUY_PRICE_CENTS_MIN,
   applyAutoBuy,
   bindFinalQuote,
+  buyerTimeZoneOf,
   clampAutoBuy,
   createReservationBook,
   dayBoundary,
+  dayBoundaryInTimeZone,
   evaluateAutoBuy,
   finalTotalCentsFromPricingSummary,
+  isValidTimeZone,
   ledgerFromScanRuns,
   monthBoundary,
+  monthBoundaryInTimeZone,
+  outcomeUnknownHoldsFromPerRule,
   previewAutoBuy,
   reservationBookFromScanRuns,
+  resolveDispatchOutcome,
+  seedOutcomeUnknownHolds,
   tryReserve,
 } from "./auto-buy";
 
@@ -545,5 +552,376 @@ describe("reservationBookFromScanRuns — buyer-wide seed (DD-366 phase 2)", () 
     const attempt = tryReserve(book, { rule: filterB, listingId: "card-1", allInCents: 3000, now: NOW });
     assert.equal(attempt.kind, "refused");
     if (attempt.kind === "refused") assert.equal(attempt.reason, "daily-cap-reached");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// DD-366 phase-2 criterion 3 — the unknown-outcome rule.  A dispatched
+// attempt whose outcome is unknown resolves to HELD by rule: reservation,
+// budget, card slot, and listing lock stay in force, the listing is never
+// automatically dispatched a second time, and only an authoritative
+// placed / not-placed outcome moves it (confirmed / released).  Stub-only:
+// no dispatch exists in the dry-run build, so the lifecycle is exercised
+// through the same bookkeeping and persisted records a dispatch will use.
+// ---------------------------------------------------------------------------
+
+describe("resolveDispatchOutcome — unknown-outcome rule (DD-366 criterion 3)", () => {
+  function reservedBook() {
+    const book = createReservationBook();
+    const r = rule({}, { id: "rule-a" });
+    const attempt = tryReserve(book, { rule: r, listingId: "card-1", allInCents: 3000, now: NOW });
+    assert.equal(attempt.kind, "reserved");
+    return { book, r };
+  }
+
+  it("an unknown outcome holds the reservation, the budget, and the card slot", () => {
+    const { book } = reservedBook();
+    const res = resolveDispatchOutcome(book, {
+      listingId: "card-1",
+      outcome: "unknown",
+      now: NOW + 1000,
+    });
+    assert.deepEqual(res, { kind: "held", listingId: "card-1", reason: "outcome-unknown" });
+    assert.equal(book.reservations.get("card-1")?.state, "outcome-unknown");
+    assert.equal(book.reservations.get("card-1")?.outcomeUnknownAtMs, NOW + 1000);
+    assert.equal(book.reservedTodayCents, 3000);
+    assert.equal(book.reservedThisMonthCents, 3000);
+    assert.equal(book.cardClaimedByRuleId, "rule-a");
+  });
+
+  it("a held listing is never re-dispatched — any filter's retry refuses listing-outcome-unknown", () => {
+    const { book } = reservedBook();
+    resolveDispatchOutcome(book, { listingId: "card-1", outcome: "unknown", now: NOW + 1000 });
+    const other = rule({ maxDailyCents: 1_000_000, maxMonthlyCents: 10_000_000 }, { id: "rule-b" });
+    const retry = tryReserve(book, {
+      rule: other,
+      listingId: "card-1",
+      allInCents: 3000,
+      now: NOW + 2000,
+    });
+    assert.equal(retry.kind, "refused");
+    if (retry.kind === "refused") assert.equal(retry.reason, "listing-outcome-unknown");
+    assert.equal(book.reservations.size, 1);
+  });
+
+  it("recording unknown twice changes nothing but the hold timestamp", () => {
+    const { book } = reservedBook();
+    resolveDispatchOutcome(book, { listingId: "card-1", outcome: "unknown", now: NOW + 1000 });
+    const res = resolveDispatchOutcome(book, {
+      listingId: "card-1",
+      outcome: "unknown",
+      now: NOW + 5000,
+    });
+    assert.equal(res.kind, "held");
+    assert.equal(book.reservations.get("card-1")?.outcomeUnknownAtMs, NOW + 5000);
+    assert.equal(book.reservedTodayCents, 3000);
+    assert.equal(book.reservedThisMonthCents, 3000);
+  });
+
+  it("authoritative placed confirms the hold: spend stands and the listing stays locked", () => {
+    const { book, r } = reservedBook();
+    resolveDispatchOutcome(book, { listingId: "card-1", outcome: "unknown", now: NOW + 1000 });
+    const res = resolveDispatchOutcome(book, {
+      listingId: "card-1",
+      outcome: "placed",
+      now: NOW + 2000,
+    });
+    assert.deepEqual(res, { kind: "confirmed", listingId: "card-1" });
+    assert.equal(book.reservations.get("card-1")?.state, "confirmed");
+    assert.equal(book.reservedTodayCents, 3000);
+    const retry = tryReserve(book, { rule: r, listingId: "card-1", allInCents: 3000, now: NOW + 3000 });
+    assert.equal(retry.kind, "refused");
+    if (retry.kind === "refused") assert.equal(retry.reason, "listing-already-reserved");
+  });
+
+  it("authoritative not-placed is the only release: cents and the card slot come back", () => {
+    const { book } = reservedBook();
+    resolveDispatchOutcome(book, { listingId: "card-1", outcome: "unknown", now: NOW + 1000 });
+    const res = resolveDispatchOutcome(book, {
+      listingId: "card-1",
+      outcome: "not-placed",
+      now: NOW + 2000,
+    });
+    assert.deepEqual(res, { kind: "released", listingId: "card-1" });
+    assert.equal(book.reservations.size, 0);
+    assert.equal(book.reservedTodayCents, 0);
+    assert.equal(book.reservedThisMonthCents, 0);
+    assert.equal(book.cardClaimedByRuleId, null);
+    const again = tryReserve(book, {
+      rule: rule({}, { id: "rule-b" }),
+      listingId: "card-1",
+      allInCents: 3000,
+      now: NOW + 3000,
+    });
+    assert.equal(again.kind, "reserved");
+  });
+
+  it("an outcome for a listing with no reservation is a deterministic no-op", () => {
+    const book = createReservationBook();
+    const res = resolveDispatchOutcome(book, { listingId: "nope", outcome: "unknown", now: NOW });
+    assert.deepEqual(res, { kind: "no-reservation", listingId: "nope" });
+    assert.equal(book.reservations.size, 0);
+    assert.equal(book.reservedTodayCents, 0);
+  });
+});
+
+describe("outcome-unknown holds across restarts (DD-366 criterion 3)", () => {
+  const NY = "America/New_York";
+
+  it("the dry-run flow: unknown outcome in one tick is still held after a restart re-seed", () => {
+    // Tick 1: reserve, dispatch (stubbed), outcome unknown → held.
+    const book1 = createReservationBook();
+    const r = rule({}, { id: "rule-a" });
+    assert.equal(
+      tryReserve(book1, { rule: r, listingId: "card-1", allInCents: 3000, now: NOW }).kind,
+      "reserved",
+    );
+    const res = resolveDispatchOutcome(book1, {
+      listingId: "card-1",
+      outcome: "unknown",
+      now: NOW + 60_000,
+    });
+    assert.equal(res.kind, "held");
+    // The tick persists its per-rule record; a restart rebuilds the book
+    // from the persisted records alone.
+    const persisted = [
+      {
+        ruleId: "rule-a",
+        accepted: 1,
+        rejected: 0,
+        totalCents: 3000,
+        reservations: [
+          {
+            listingId: "card-1",
+            ruleId: "rule-a",
+            allInCents: 3000,
+            state: "outcome-unknown",
+            reservedAtMs: NOW,
+            outcomeUnknownAtMs: NOW + 60_000,
+          },
+        ],
+      },
+    ];
+    const holds = outcomeUnknownHoldsFromPerRule(persisted, new Set(["rule-a"]));
+    assert.equal(holds.length, 1);
+    const book2 = createReservationBook();
+    seedOutcomeUnknownHolds(book2, holds, NOW + 3_600_000);
+    // Resolved outcome after the restart: still held — the retry is
+    // refused and no second order is dispatched.
+    const retry = tryReserve(book2, {
+      rule: r,
+      listingId: "card-1",
+      allInCents: 3000,
+      now: NOW + 3_600_000,
+    });
+    assert.equal(retry.kind, "refused");
+    if (retry.kind === "refused") assert.equal(retry.reason, "listing-outcome-unknown");
+    assert.equal(book2.reservedTodayCents, 3000);
+    assert.equal(book2.cardClaimedByRuleId, "rule-a");
+  });
+
+  it("later ticks' outcomeUnknownHolds records rebuild the same lock", () => {
+    const laterTick = [
+      {
+        ruleId: "rule-a",
+        accepted: 0,
+        rejected: 1,
+        totalCents: 0,
+        outcomeUnknownHolds: [
+          {
+            listingId: "card-1",
+            ruleId: "rule-a",
+            allInCents: 3000,
+            reservedAtMs: NOW,
+            outcomeUnknownAtMs: NOW + 60_000,
+            resolution: "held",
+          },
+        ],
+      },
+    ];
+    const holds = outcomeUnknownHoldsFromPerRule(laterTick, new Set(["rule-a"]));
+    assert.equal(holds.length, 1);
+    assert.equal(holds[0]?.listingId, "card-1");
+  });
+
+  it("extraction ignores other buyers' rules, non-hold states, and malformed records", () => {
+    const junk: unknown[] = [
+      {
+        ruleId: "rule-a",
+        reservations: [
+          { listingId: "x", ruleId: "rule-b", allInCents: 100, state: "outcome-unknown", reservedAtMs: NOW },
+        ],
+      },
+      {
+        ruleId: "rule-a",
+        reservations: [
+          { listingId: "y", ruleId: "rule-a", allInCents: 100, state: "reserved", reservedAtMs: NOW },
+        ],
+      },
+      {
+        ruleId: "rule-a",
+        reservations: [
+          { listingId: "z", ruleId: "rule-a", allInCents: -5, state: "outcome-unknown", reservedAtMs: NOW },
+        ],
+      },
+      { ruleId: "rule-a", reservations: "nope" },
+      null,
+      42,
+      "nope",
+    ];
+    assert.deepEqual(outcomeUnknownHoldsFromPerRule(junk, new Set(["rule-a"])), []);
+    assert.deepEqual(outcomeUnknownHoldsFromPerRule("nope", new Set(["rule-a"])), []);
+  });
+
+  it("a hold from a prior day keeps the listing locked without consuming today's budget or card slot", () => {
+    // Reserved yesterday (buyer time), still unreconciled.
+    const yesterday = dayBoundaryInTimeZone(NOW, NY) - 3_600_000;
+    const book = createReservationBook();
+    seedOutcomeUnknownHolds(
+      book,
+      [
+        {
+          listingId: "card-1",
+          ruleId: "rule-a",
+          allInCents: 3000,
+          reservedAtMs: yesterday,
+          state: "outcome-unknown",
+          outcomeUnknownAtMs: yesterday + 1000,
+        },
+      ],
+      NOW,
+      NY,
+    );
+    assert.equal(book.reservedTodayCents, 0);
+    assert.equal(book.cardClaimedByRuleId, null);
+    const retry = tryReserve(book, {
+      rule: rule({}, { id: "rule-a" }),
+      listingId: "card-1",
+      allInCents: 3000,
+      now: NOW,
+    });
+    assert.equal(retry.kind, "refused");
+    if (retry.kind === "refused") assert.equal(retry.reason, "listing-outcome-unknown");
+    // Releasing that prior-day hold does not subtract from today's totals.
+    const res = resolveDispatchOutcome(book, {
+      listingId: "card-1",
+      outcome: "not-placed",
+      now: NOW,
+      timeZone: NY,
+    });
+    assert.equal(res.kind, "released");
+    assert.equal(book.reservedTodayCents, 0);
+    assert.equal(book.reservations.size, 0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// DD-366 phase-2 criterion 4 — explicit buyer timezone.  Day and month cap
+// windows are evaluated in the buyer's recorded IANA timezone; with none
+// recorded (or an invalid one) the windows stay server-local, exactly the
+// behavior before the field existed.
+// ---------------------------------------------------------------------------
+
+describe("buyer timezone boundaries (DD-366 criterion 4)", () => {
+  const NY = "America/New_York";
+
+  it("validates IANA names and resolves the buyer's recorded zone", () => {
+    assert.equal(isValidTimeZone("America/New_York"), true);
+    assert.equal(isValidTimeZone("UTC"), true);
+    assert.equal(isValidTimeZone("not-a-zone"), false);
+    assert.equal(isValidTimeZone(""), false);
+    assert.equal(isValidTimeZone(undefined), false);
+    assert.equal(buyerTimeZoneOf(rule({ buyerTimezone: NY }).autoBuy), NY);
+    assert.equal(buyerTimeZoneOf(rule({ buyerTimezone: "not-a-zone" }).autoBuy), null);
+    assert.equal(buyerTimeZoneOf(rule().autoBuy), null);
+  });
+
+  it("day boundary is the buyer's local midnight, not the server's", () => {
+    // NOW is 2026-09-20T12:00:00Z — 08:00 EDT.  New York midnight that
+    // day is 04:00Z; Tokyo midnight (21:00 JST at NOW) is 2026-09-19T15:00Z.
+    assert.equal(dayBoundaryInTimeZone(NOW, NY), Date.UTC(2026, 8, 20, 4, 0, 0));
+    assert.equal(dayBoundaryInTimeZone(NOW, "Asia/Tokyo"), Date.UTC(2026, 8, 19, 15, 0, 0));
+    assert.equal(dayBoundaryInTimeZone(NOW, "UTC"), Date.UTC(2026, 8, 20, 0, 0, 0));
+  });
+
+  it("month boundary is the buyer's local month start", () => {
+    assert.equal(monthBoundaryInTimeZone(NOW, NY), Date.UTC(2026, 8, 1, 4, 0, 0));
+  });
+
+  it("the spring-forward day is 23 hours in the buyer's zone", () => {
+    const mar8 = dayBoundaryInTimeZone(Date.UTC(2026, 2, 8, 12), NY);
+    const mar9 = dayBoundaryInTimeZone(Date.UTC(2026, 2, 9, 12), NY);
+    assert.equal(mar8, Date.UTC(2026, 2, 8, 5, 0, 0));
+    assert.equal(mar9, Date.UTC(2026, 2, 9, 4, 0, 0));
+    assert.equal(mar9 - mar8, 23 * 3_600_000);
+  });
+
+  it("the fall-back day is 25 hours in the buyer's zone", () => {
+    const nov1 = dayBoundaryInTimeZone(Date.UTC(2026, 10, 1, 12), NY);
+    const nov2 = dayBoundaryInTimeZone(Date.UTC(2026, 10, 2, 12), NY);
+    assert.equal(nov1, Date.UTC(2026, 10, 1, 4, 0, 0));
+    assert.equal(nov2, Date.UTC(2026, 10, 2, 5, 0, 0));
+    assert.equal(nov2 - nov1, 25 * 3_600_000);
+  });
+
+  it("clampAutoBuy keeps a valid buyer timezone and drops an invalid one", () => {
+    assert.equal(clampAutoBuy({ buyerTimezone: NY }).buyerTimezone, NY);
+    assert.equal(clampAutoBuy({ buyerTimezone: "not-a-zone" }).buyerTimezone, undefined);
+    assert.equal(clampAutoBuy({}).buyerTimezone, undefined);
+  });
+});
+
+describe("ledgerFromScanRuns — buyer timezone windows (DD-366 criterion 4)", () => {
+  const NY = "America/New_York";
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it("timezone edge: a run late in the buyer's evening counts in the buyer's day, not the UTC day", () => {
+    // 2026-09-20T02:30:00Z is Sep 20 in UTC but 22:30 EDT on Sep 19 for
+    // the buyer.  NOW is Sep 20 12:00Z (08:00 EDT), daily cap 10000.
+    const runs = [
+      { started_at: iso(Date.UTC(2026, 8, 20, 2, 30)), total_cents: 8000, dry_run: false },
+    ];
+    const utcLedger = ledgerFromScanRuns(runs, NOW, "UTC");
+    assert.equal(utcLedger.spentTodayCents, 8000);
+    const buyerLedger = ledgerFromScanRuns(runs, NOW, NY);
+    assert.equal(buyerLedger.spentTodayCents, 0);
+    assert.equal(buyerLedger.spentThisMonthCents, 8000);
+    // Resolved outcomes for the same $25 row at the same instant: the
+    // UTC window refuses it (8000 + 2500 > 10000 daily cap); the
+    // buyer's recorded timezone accepts it.
+    const refused = evaluateAutoBuy(rule(), row(), NOW, utcLedger);
+    assert.equal(refused.kind, "reject");
+    if (refused.kind === "reject") assert.equal(refused.reason, "daily-cap-reached");
+    const accepted = evaluateAutoBuy(rule(), row(), NOW, buyerLedger);
+    assert.equal(accepted.kind, "accept");
+  });
+
+  it("a run just after the buyer's midnight counts toward the buyer's today", () => {
+    // 2026-09-20T05:30:00Z is 01:30 EDT on Sep 20 — the buyer's today.
+    const runs = [
+      { started_at: iso(Date.UTC(2026, 8, 20, 5, 30)), total_cents: 8000, dry_run: false },
+    ];
+    const led = ledgerFromScanRuns(runs, NOW, NY);
+    assert.equal(led.spentTodayCents, 8000);
+    const d = evaluateAutoBuy(rule(), row(), NOW, led);
+    assert.equal(d.kind, "reject");
+    if (d.kind === "reject") assert.equal(d.reason, "daily-cap-reached");
+  });
+
+  it("an invalid timezone falls back to the server-local windows", () => {
+    const runs = [{ started_at: iso(NOW - 60_000), total_cents: 3000, dry_run: false }];
+    const led = ledgerFromScanRuns(runs, NOW, "Mars/Olympus_Mons");
+    assert.equal(led.spentTodayCents, 3000);
+    assert.equal(led.dayBoundaryMs, dayBoundary(NOW));
+    assert.equal(led.monthBoundaryMs, monthBoundary(NOW));
+  });
+
+  it("the reservation book seed windows follow the buyer's timezone", () => {
+    const runs = [
+      { started_at: iso(Date.UTC(2026, 8, 20, 2, 30)), total_cents: 8000, dry_run: false },
+    ];
+    const book = reservationBookFromScanRuns(runs, NOW, NY);
+    assert.equal(book.reservedTodayCents, 0);
+    assert.equal(book.reservedThisMonthCents, 8000);
   });
 });
