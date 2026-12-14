@@ -42,7 +42,10 @@ export const Route = createFileRoute("/api/settings/ebay/oauth/start")({
           // A throw without a client status is a server misconfiguration
           // (e.g. auth disabled against a real database).  Log it and say so
           // honestly instead of letting it escape as an opaque 500.
-          console.error("[ebay-oauth/start] session resolution failed:", err);
+          console.error(
+            "[ebay-oauth/start] session resolution failed:",
+            err instanceof Error ? err.name : "unknown error",
+          );
           return Response.json(
             { error: "eBay OAuth start failed: server auth is misconfigured." },
             { status: 500 },
