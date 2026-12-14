@@ -411,7 +411,24 @@ function AutoBuyBlock({
             <option value="ebay">eBay Buy It Now</option>
           </select>
         </label>
+        <label className="text-sm">
+          <span className="mb-1 block text-xs uppercase tracking-[0.14em] text-subtle">
+            Buyer timezone (IANA)
+          </span>
+          <Input
+            type="text"
+            value={cfg.buyerTimezone ?? ""}
+            placeholder="America/New_York"
+            onChange={(e) =>
+              updateCfg({ buyerTimezone: e.target.value.trim() ? e.target.value.trim() : undefined })
+            }
+          />
+        </label>
       </div>
+      <p className="text-sm text-muted">
+        Daily and monthly caps reset at midnight in the buyer timezone.{"\u00A0 "}
+        Leave it blank and the caps reset at midnight on the server.
+      </p>
       <div className="flex flex-wrap items-center gap-3">
         <label className="inline-flex h-11 items-center gap-2 text-sm">
           <input
