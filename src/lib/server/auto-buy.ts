@@ -30,6 +30,16 @@
  *      the dry-run evaluation through a shared reservation book — see
  *      tryReserve.  Two filters in the same run cannot both claim the
  *      card slot or spend the same remaining daily / monthly budget.
+ *   9. An attempt whose dispatch outcome is unknown is never resolved
+ *      by guessing and never re-dispatched: its reservation, budget,
+ *      card slot, and listing lock stay in force across retries and
+ *      restarts until an authoritative outcome reconciles it — see
+ *      resolveDispatchOutcome.
+ *  10. Daily / monthly cap windows are evaluated in the buyer's
+ *      explicitly recorded timezone (AutoBuyConfig.buyerTimezone) when
+ *      one is set, so an order near a day or month edge resolves
+ *      against the buyer's calendar.  No recorded timezone keeps the
+ *      server-local windows.
  *
  * Every accept/reject decision returns a `reason` so the dry-run preview
  * is auditable: the user sees WHY each row was kept or skipped.
@@ -141,15 +151,28 @@ export type ScanRunSpendRow = {
  * scan history.  It is enforced within a tick by applyAutoBuy and across
  * ticks by the runner's per-rule coolHours gate; rebuilding it per listing
  * needs an attempts table, which lands with the Order API work.
+ *
+ * When `timeZone` names a valid IANA zone (the buyer's recorded
+ * AutoBuyConfig.buyerTimezone), the day / month windows are that zone's
+ * calendar boundaries and the returned ledger carries them in
+ * dayBoundaryMs / monthBoundaryMs; without one the windows stay
+ * server-local, exactly as before this parameter existed.
  */
-export function ledgerFromScanRuns(runs: ScanRunSpendRow[], now: number): AutoBuyLedger {
+export function ledgerFromScanRuns(
+  runs: ScanRunSpendRow[],
+  now: number,
+  timeZone?: string | null,
+): AutoBuyLedger {
+  const tz = timeZone && isValidTimeZone(timeZone) ? timeZone : null;
+  const dayStart = tz ? dayBoundaryInTimeZone(now, tz) : defaultDayBoundary(now);
+  const monthStart = tz ? monthBoundaryInTimeZone(now, tz) : defaultMonthBoundary(now);
   const ledger: AutoBuyLedger = {
     recentListingIds: new Map(),
     spentTodayCents: 0,
     spentThisMonthCents: 0,
+    dayBoundaryMs: dayStart,
+    monthBoundaryMs: monthStart,
   };
-  const dayStart = defaultDayBoundary(now);
-  const monthStart = defaultMonthBoundary(now);
   for (const run of runs) {
     if (run.dry_run) continue;
     const total = Number(run.total_cents);
@@ -260,15 +283,29 @@ export function finalTotalCentsFromPricingSummary(summary: unknown): number | nu
   return Math.round(dollars * 100);
 }
 
+/**
+ * Attempt lifecycle for one reservation.  "reserved" until a dispatch
+ * outcome is recorded; "outcome-unknown" while a dispatched attempt has
+ * no authoritative outcome (the hold state — see resolveDispatchOutcome);
+ * "confirmed" once an authoritative outcome says the order was placed.
+ * A reservation leaves the book only through an authoritative
+ * "not-placed" outcome.
+ */
+export type AttemptState = "reserved" | "outcome-unknown" | "confirmed";
+
 export type AutoBuyReservation = {
   listingId: string;
   ruleId: string;
   allInCents: number;
   reservedAtMs: number;
+  state: AttemptState;
+  /** When the attempt's outcome became unknown (epoch ms); null otherwise. */
+  outcomeUnknownAtMs: number | null;
 };
 
 export type ReservationRefusal =
   | "listing-already-reserved"
+  | "listing-outcome-unknown"
   | "card-slot-claimed"
   | "daily-cap-reached"
   | "monthly-cap-reached";
@@ -295,9 +332,12 @@ export type ReservationAttempt =
  * buyer's persisted spend across all of their rules
  * (reservationBookFromScanRuns).  Persisting the reservations themselves
  * so a claim survives across ticks and restarts needs the attempts table
- * that lands with the Order API work; day boundaries here follow the
- * same server-local default as the spend ledger (an explicit buyer
- * timezone is a recorded phase-2 remainder, not applied in this layer).
+ * that lands with the Order API work — with one exception: reservations
+ * in the "outcome-unknown" hold state ARE re-seeded every pass from the
+ * persisted dry-run records (seedOutcomeUnknownHolds), because a listing
+ * whose dispatch outcome is unknown must stay locked across restarts.
+ * Day boundaries here follow the buyer's recorded timezone when one is
+ * supplied, matching the spend ledger.
  */
 export type ReservationBook = {
   /** Reservations made in this pass, keyed by listing id. */
@@ -342,8 +382,9 @@ export function createReservationBook(
 export function reservationBookFromScanRuns(
   runs: ScanRunSpendRow[],
   now: number,
+  timeZone?: string | null,
 ): ReservationBook {
-  const ledger = ledgerFromScanRuns(runs, now);
+  const ledger = ledgerFromScanRuns(runs, now, timeZone);
   return createReservationBook({
     reservedTodayCents: ledger.spentTodayCents,
     reservedThisMonthCents: ledger.spentThisMonthCents,
@@ -365,7 +406,10 @@ export function tryReserve(
   input: { rule: AlertRule; listingId: string; allInCents: number; now: number },
 ): ReservationAttempt {
   const { rule, listingId, allInCents, now } = input;
-  if (book.reservations.has(listingId))
+  const existing = book.reservations.get(listingId);
+  if (existing?.state === "outcome-unknown")
+    return { kind: "refused", reason: "listing-outcome-unknown", listingId };
+  if (existing)
     return { kind: "refused", reason: "listing-already-reserved", listingId };
   if (book.cardClaimedByRuleId != null)
     return { kind: "refused", reason: "card-slot-claimed", listingId };
@@ -378,12 +422,169 @@ export function tryReserve(
     ruleId: rule.id,
     allInCents,
     reservedAtMs: now,
+    state: "reserved",
+    outcomeUnknownAtMs: null,
   };
   book.reservations.set(listingId, reservation);
   book.reservedTodayCents += allInCents;
   book.reservedThisMonthCents += allInCents;
   book.cardClaimedByRuleId = rule.id;
   return { kind: "reserved", reservation };
+}
+
+/** What a dispatch attempt authoritatively did, or "unknown" when it did not say. */
+export type DispatchOutcome = "placed" | "not-placed" | "unknown";
+
+export type AttemptResolution =
+  | { kind: "held"; listingId: string; reason: "outcome-unknown" }
+  | { kind: "confirmed"; listingId: string }
+  | { kind: "released"; listingId: string }
+  | { kind: "no-reservation"; listingId: string };
+
+/**
+ * The deterministic unknown-outcome rule (phase-2 criterion 3).
+ *
+ * A dispatched attempt whose outcome is unknown resolves to HELD, by
+ * rule, never by a manual check and never by guessing: the reservation,
+ * its budget, the card slot, and the listing lock all stay in force, and
+ * the listing is never automatically dispatched a second time
+ * (tryReserve refuses it with "listing-outcome-unknown" for as long as
+ * the hold stands, in this pass and in every later pass that re-seeds
+ * the hold).  Only an authoritative outcome moves a held attempt:
+ * "placed" confirms it (the spend stands; the listing stays locked as
+ * purchased), and "not-placed" is the single transition that releases
+ * the reservation — its cents come back out of the shared totals and
+ * the card slot is freed when this reservation's rule held it.
+ * Recording "unknown" over an already-held attempt changes nothing but
+ * the hold timestamp: no evidence, no movement.  An outcome recorded
+ * for a listing with no reservation is a deterministic no-op.
+ *
+ * Pure bookkeeping — no IO.  The caller supplies the outcome; in the
+ * dry-run-only runner no dispatch happens, so this layer is exercised
+ * through the same persisted records a future dispatch will write.
+ */
+export function resolveDispatchOutcome(
+  book: ReservationBook,
+  input: { listingId: string; outcome: DispatchOutcome; now: number; timeZone?: string | null },
+): AttemptResolution {
+  const { listingId, outcome, now } = input;
+  const existing = book.reservations.get(listingId);
+  if (!existing) return { kind: "no-reservation", listingId };
+  if (outcome === "unknown") {
+    existing.state = "outcome-unknown";
+    existing.outcomeUnknownAtMs = now;
+    return { kind: "held", listingId, reason: "outcome-unknown" };
+  }
+  if (outcome === "placed") {
+    existing.state = "confirmed";
+    existing.outcomeUnknownAtMs = null;
+    return { kind: "confirmed", listingId };
+  }
+  // Release mirrors the seeding accounting exactly: a reservation's
+  // cents come back out of a window total only when the reservation
+  // falls inside that window (a hold seeded from a prior day never had
+  // its cents in today's total, so releasing it must not subtract them).
+  const tz = input.timeZone && isValidTimeZone(input.timeZone) ? input.timeZone : null;
+  const dayStart = tz ? dayBoundaryInTimeZone(now, tz) : defaultDayBoundary(now);
+  const monthStart = tz ? monthBoundaryInTimeZone(now, tz) : defaultMonthBoundary(now);
+  book.reservations.delete(listingId);
+  if (existing.reservedAtMs >= monthStart) book.reservedThisMonthCents -= existing.allInCents;
+  if (existing.reservedAtMs >= dayStart) {
+    book.reservedTodayCents -= existing.allInCents;
+    if (book.cardClaimedByRuleId === existing.ruleId) book.cardClaimedByRuleId = null;
+  }
+  return { kind: "released", listingId };
+}
+
+/**
+ * Re-seed outcome-unknown holds into a fresh book so the listing lock
+ * (and the not-yet-reconciled money) survives retries and restarts.
+ *
+ * A hold's cents count into the shared totals only for the windows the
+ * reservation itself falls in — a hold placed yesterday keeps its
+ * listing locked today but does not consume today's budget or card
+ * slot; reconciliation, not the calendar, is what releases it.  A hold
+ * placed today also re-claims the card slot when it is still free.
+ * Holds already present in the book are left untouched, and holds are
+ * applied oldest first so the card-slot claim is deterministic.
+ * Boundaries follow the buyer's recorded timezone when one is supplied.
+ */
+export function seedOutcomeUnknownHolds(
+  book: ReservationBook,
+  holds: AutoBuyReservation[],
+  now: number,
+  timeZone?: string | null,
+): void {
+  const tz = timeZone && isValidTimeZone(timeZone) ? timeZone : null;
+  const dayStart = tz ? dayBoundaryInTimeZone(now, tz) : defaultDayBoundary(now);
+  const monthStart = tz ? monthBoundaryInTimeZone(now, tz) : defaultMonthBoundary(now);
+  const ordered = [...holds].sort((a, b) => a.reservedAtMs - b.reservedAtMs);
+  for (const hold of ordered) {
+    if (hold.state !== "outcome-unknown") continue;
+    if (book.reservations.has(hold.listingId)) continue;
+    book.reservations.set(hold.listingId, { ...hold });
+    if (hold.reservedAtMs >= monthStart) book.reservedThisMonthCents += hold.allInCents;
+    if (hold.reservedAtMs >= dayStart) {
+      book.reservedTodayCents += hold.allInCents;
+      if (book.cardClaimedByRuleId == null) book.cardClaimedByRuleId = hold.ruleId;
+    }
+  }
+}
+
+/**
+ * Extract outcome-unknown holds from persisted per-rule dry-run records
+ * (the runner's `alert_runs.per_rule` shape) for one buyer's rules.
+ *
+ * The persisted JSON is untrusted input: anything that is not a
+ * well-formed reservation record in the "outcome-unknown" state, or
+ * that belongs to a rule outside `ruleIds`, is ignored rather than
+ * trusted.  This is the read half of the hold's persistence — the
+ * runner writes each tick's reservations (state included) into its
+ * per-rule record, and the next tick rebuilds the locks from them.
+ */
+export function outcomeUnknownHoldsFromPerRule(
+  perRule: unknown,
+  ruleIds: ReadonlySet<string>,
+): AutoBuyReservation[] {
+  if (!Array.isArray(perRule)) return [];
+  const holds: AutoBuyReservation[] = [];
+  const seen = new Set<string>();
+  const take = (raw: unknown, stateImplied: boolean) => {
+    if (!raw || typeof raw !== "object") return;
+    const r = raw as Record<string, unknown>;
+    if (!stateImplied && r.state !== "outcome-unknown") return;
+    if (stateImplied && r.resolution !== "held") return;
+    if (typeof r.listingId !== "string" || !r.listingId) return;
+    if (typeof r.ruleId !== "string" || !ruleIds.has(r.ruleId)) return;
+    if (typeof r.allInCents !== "number" || !Number.isFinite(r.allInCents) || r.allInCents <= 0)
+      return;
+    if (typeof r.reservedAtMs !== "number" || !Number.isFinite(r.reservedAtMs)) return;
+    if (seen.has(r.listingId)) return;
+    seen.add(r.listingId);
+    holds.push({
+      listingId: r.listingId,
+      ruleId: r.ruleId,
+      allInCents: Math.round(r.allInCents),
+      reservedAtMs: r.reservedAtMs,
+      state: "outcome-unknown",
+      outcomeUnknownAtMs:
+        typeof r.outcomeUnknownAtMs === "number" && Number.isFinite(r.outcomeUnknownAtMs)
+          ? r.outcomeUnknownAtMs
+          : null,
+    });
+  };
+  for (const entry of perRule) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    // Two persisted shapes carry a hold: the tick that created it records
+    // it among its reservations with state "outcome-unknown"; every
+    // later tick that re-seeds it records it under outcomeUnknownHolds
+    // with resolution "held".  Both rebuild the same lock.
+    if (Array.isArray(e.reservations)) for (const raw of e.reservations) take(raw, false);
+    if (Array.isArray(e.outcomeUnknownHolds))
+      for (const raw of e.outcomeUnknownHolds) take(raw, true);
+  }
+  return holds;
 }
 
 /** Convenience: run the decision loop over a scored set and return accepted rows. */
@@ -444,6 +645,84 @@ export function dayBoundary(now: number): number {
 export function monthBoundary(now: number): number {
   return defaultMonthBoundary(now);
 }
+
+/** True when `value` is a string Intl accepts as an IANA timezone name. */
+export function isValidTimeZone(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim()) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The buyer's explicitly recorded timezone when it is a valid IANA
+ * name, else null — null means every window in this module stays
+ * server-local, the behavior before the field existed.  A stored value
+ * that is not a valid zone is ignored rather than trusted, so a corrupt
+ * config can never crash a tick or silently shift a cap window.
+ */
+export function buyerTimeZoneOf(cfg: AutoBuyConfig): string | null {
+  return isValidTimeZone(cfg.buyerTimezone) ? cfg.buyerTimezone : null;
+}
+
+type ZonedParts = { year: number; month: number; day: number; hour: number; minute: number; second: number };
+
+function zonedParts(ms: number, timeZone: string): ZonedParts {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? NaN);
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: get("hour") % 24,
+    minute: get("minute"),
+    second: get("second"),
+  };
+}
+
+/** Offset of `timeZone` from UTC at instant `ms`, in ms (wall clock minus UTC). */
+function timeZoneOffsetMs(ms: number, timeZone: string): number {
+  const p = zonedParts(ms, timeZone);
+  const wallAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return wallAsUtc - Math.floor(ms / 1000) * 1000;
+}
+
+/**
+ * Epoch ms of local midnight (00:00) on a calendar date in `timeZone`.
+ * The offset is resolved twice: the offset at the UTC-midnight guess
+ * can differ from the offset at local midnight on a DST transition
+ * day, and the second pass lands on the instant whose wall reading is
+ * the requested date at 00:00.
+ */
+function zonedMidnightUtcMs(year: number, month: number, day: number, timeZone: string): number {
+  const guess = Date.UTC(year, month - 1, day, 0, 0, 0);
+  const first = guess - timeZoneOffsetMs(guess, timeZone);
+  return guess - timeZoneOffsetMs(first, timeZone);
+}
+
+/** Start of the calendar day containing `now` in `timeZone` (epoch ms). */
+export function dayBoundaryInTimeZone(now: number, timeZone: string): number {
+  const p = zonedParts(now, timeZone);
+  return zonedMidnightUtcMs(p.year, p.month, p.day, timeZone);
+}
+
+/** Start of the calendar month containing `now` in `timeZone` (epoch ms). */
+export function monthBoundaryInTimeZone(now: number, timeZone: string): number {
+  const p = zonedParts(now, timeZone);
+  return zonedMidnightUtcMs(p.year, p.month, 1, timeZone);
+}
 export const AUTO_BUY_COOL_HOURS_MIN = 0;
 export const AUTO_BUY_COOL_HOURS_MAX = 24 * 30;
 export const AUTO_BUY_PRICE_CENTS_MIN = 100;
@@ -461,6 +740,10 @@ export function clampAutoBuy(input: Partial<AutoBuyConfig>): AutoBuyConfig {
     maxDailyCents: clampInt(cfg.maxDailyCents, 0, 1_000_000, 10000),
     coolHours: clampInt(cfg.coolHours, 0, 24 * 30, 24),
     marketplace: "ebay",
+    // The buyer's recorded timezone survives clamping only when it is a
+    // valid IANA name; anything else is dropped to the server-local
+    // default rather than trusted.
+    ...(isValidTimeZone(cfg.buyerTimezone) ? { buyerTimezone: cfg.buyerTimezone } : {}),
   };
 }
 

@@ -211,3 +211,21 @@ export async function listRecentAlertRuns(limit = 20): Promise<AlertRunRow[]> {
     limit ${limit}
   `;
 }
+
+/**
+ * Alert runs at or after a timestamp, newest first.  The scan-runner
+ * re-seeds outcome-unknown reservation holds from these rows'
+ * per_rule records so a listing whose dispatch outcome is unknown
+ * stays locked across ticks and restarts (DD-366 criterion 3);
+ * alert_runs is a tick-level record, so callers match the per-rule
+ * entries against the buyer whose book they are seeding.
+ */
+export async function listAlertRunsSince(sinceMs: number): Promise<AlertRunRow[]> {
+  const sql = await getSql();
+  const cutoff = new Date(sinceMs).toISOString();
+  return sql<AlertRunRow>`
+    select * from alert_runs
+    where started_at >= ${cutoff}
+    order by started_at desc
+  `;
+}

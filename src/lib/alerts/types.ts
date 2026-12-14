@@ -22,6 +22,15 @@ export type AutoBuyConfig = {
   coolHours: number;
   /** Marketplace to auto-buy on.  Today only eBay supports fixed-price order placement. */
   marketplace: "ebay";
+  /**
+   * The buyer's explicitly recorded timezone (an IANA name such as
+   * "America/New_York").  The daily / monthly cap windows are evaluated
+   * in this timezone, so an order near a day or month edge resolves
+   * against the buyer's own calendar, not the server's.  Absent (or not
+   * a valid IANA name) the windows stay server-local — the behavior
+   * before this field existed.
+   */
+  buyerTimezone?: string;
 };
 
 export const DEFAULT_AUTO_BUY: AutoBuyConfig = {
