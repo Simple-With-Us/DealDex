@@ -116,46 +116,69 @@ export function consumeOAuthState(state: string): OAuthState | null {
   return payload;
 }
 
+/**
+ * Plain start handler, shared by the server function below and the
+ * /api/settings/ebay/oauth/start file route (which resolves the session
+ * itself — cookie or native bearer token).  Never throws for an expected
+ * failure: no session is a 401 and missing server config is a 503, both
+ * as JSON.  (Sentry DEALDEX-1: the route used to invoke the server
+ * function directly, so the auth middleware's thrown UnauthorizedError
+ * escaped uncaught and every session-less native call became a 500.)
+ */
+export async function handleEbayOAuthStart(
+  userId: string | null,
+  env: Record<string, string | undefined> = defaultServerEnv(),
+): Promise<Response> {
+  const cfg = readEbayOAuthConfig(env);
+  if (!cfg) {
+    return Response.json(
+      { error: "eBay OAuth is not configured on the server (EBAY_APP_ID / EBAY_CERT_ID / EBAY_REDIRECT_URI)." },
+      { status: 503 },
+    );
+  }
+  if (!userId) return Response.json({ error: "unauthorized" }, { status: 401 });
+
+  const state = generateCodeVerifier(16);
+  const verifier = generateCodeVerifier(48);
+  const challenge = await generateCodeChallengeS256(verifier);
+  recordOAuthState(state, { userId, codeVerifier: verifier, createdAt: Date.now() });
+
+  const params = new URLSearchParams({
+    client_id: cfg.appId,
+    response_type: "code",
+    redirect_uri: cfg.redirectUri,
+    scope: SCOPES.join(" "),
+    state,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  return Response.json({ url: `${cfg.authUrl}?${params.toString()}` });
+}
+
 export const startEbayOAuth = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
-    const cfg = readEbayOAuthConfig();
-    if (!cfg) {
-      return Response.json(
-        { error: "eBay OAuth is not configured on the server (EBAY_APP_ID / EBAY_CERT_ID / EBAY_REDIRECT_URI)." },
-        { status: 503 },
-      );
-    }
-    const userId = currentUserId(context);
-    if (!userId) return Response.json({ error: "unauthorized" }, { status: 401 });
-
-    const state = generateCodeVerifier(16);
-    const verifier = generateCodeVerifier(48);
-    const challenge = await generateCodeChallengeS256(verifier);
-    recordOAuthState(state, { userId, codeVerifier: verifier, createdAt: Date.now() });
-
-    const params = new URLSearchParams({
-      client_id: cfg.appId,
-      response_type: "code",
-      redirect_uri: cfg.redirectUri,
-      scope: SCOPES.join(" "),
-      state,
-      code_challenge: challenge,
-      code_challenge_method: "S256",
-    });
-    return Response.json({ url: `${cfg.authUrl}?${params.toString()}` });
-  });
+  .handler(async ({ context }) => handleEbayOAuthStart(currentUserId(context)));
 
 type CallbackInput = { code?: string; state?: string };
 
-export const callbackEbayOAuth = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator((input: CallbackInput = {}) => ({
+/**
+ * Plain callback handler, shared by the server function below and the
+ * /api/settings/ebay/oauth/callback file route (which resolves the
+ * session itself and maps every failure to its ?ebay=error redirect).
+ * Like handleEbayOAuthStart it returns Responses for expected failures
+ * instead of throwing.
+ */
+export async function handleEbayOAuthCallback(
+  input: CallbackInput,
+  authedUserId: string | null,
+  env: Record<string, string | undefined> = defaultServerEnv(),
+): Promise<Response> {
+  const data = {
     code: typeof input.code === "string" ? input.code : "",
     state: typeof input.state === "string" ? input.state : "",
-  }))
-  .handler(async ({ data, context }) => {
-    const cfg = readEbayOAuthConfig();
+  };
+  {
+    const cfg = readEbayOAuthConfig(env);
     if (!cfg) {
       return Response.json({ error: "eBay OAuth is not configured on the server." }, { status: 503 });
     }
@@ -166,7 +189,7 @@ export const callbackEbayOAuth = createServerFn({ method: "POST" })
     if (!state) {
       return Response.json({ error: "state expired or unknown" }, { status: 400 });
     }
-    const userId = currentUserId(context);
+    const userId = authedUserId;
     if (!userId || userId !== state.userId) {
       return Response.json({ error: "user mismatch" }, { status: 403 });
     }
@@ -214,7 +237,18 @@ export const callbackEbayOAuth = createServerFn({ method: "POST" })
     });
 
     return Response.json({ ok: true, ebay_username: json.username ?? null });
-  });
+  }
+}
+
+export const callbackEbayOAuth = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: CallbackInput = {}) => ({
+    code: typeof input.code === "string" ? input.code : "",
+    state: typeof input.state === "string" ? input.state : "",
+  }))
+  .handler(async ({ data, context }) =>
+    handleEbayOAuthCallback(data, currentUserId(context)),
+  );
 
 /**
  * Refresh an access token against eBay using the stored refresh token.
