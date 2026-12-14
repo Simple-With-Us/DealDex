@@ -37,10 +37,7 @@ describe("handleEbayOAuthStart", () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as { url: string };
     const url = new URL(body.url);
-    assert.equal(
-      `${url.origin}${url.pathname}`,
-      "https://auth.ebay.com/oauth2/authorize",
-    );
+    assert.equal(`${url.origin}${url.pathname}`, "https://auth.ebay.com/oauth2/authorize");
     assert.equal(url.searchParams.get("client_id"), "test-app-id");
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
     const state = url.searchParams.get("state");
