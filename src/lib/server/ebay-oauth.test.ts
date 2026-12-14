@@ -10,7 +10,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { consumeOAuthState, handleEbayOAuthStart } from "./ebay-oauth";
+import { consumeOAuthState, handleEbayOAuthStart, peekOAuthStateUserId } from "./ebay-oauth";
 
 const CONFIGURED: Record<string, string | undefined> = {
   EBAY_APP_ID: "test-app-id",
@@ -45,7 +45,11 @@ describe("handleEbayOAuthStart", () => {
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
     const state = url.searchParams.get("state");
     assert.ok(state);
+    // The callback route can resolve the owner from the state when the
+    // eBay redirect carries no session (native flow), without consuming it.
+    assert.equal(peekOAuthStateUserId(state), "user-1");
     const payload = consumeOAuthState(state);
     assert.equal(payload?.userId, "user-1");
+    assert.equal(peekOAuthStateUserId(state), null);
   });
 });
