@@ -108,6 +108,20 @@ export function recordOAuthState(state: string, payload: OAuthState): void {
   for (const [k, v] of oauthStates) if (v.createdAt < cutoff) oauthStates.delete(k);
 }
 
+/**
+ * The user id that minted a state, without consuming it.  Used by the
+ * callback route when the eBay redirect carries no resolvable session
+ * (native flow): the state itself is the binding — single-use, 10-minute
+ * TTL, minted only by an authenticated start call — and the callback
+ * handler still consumes it and re-checks the owner before exchanging.
+ */
+export function peekOAuthStateUserId(state: string): string | null {
+  const payload = oauthStates.get(state);
+  if (!payload) return null;
+  if (Date.now() - payload.createdAt > STATE_TTL_MS) return null;
+  return payload.userId;
+}
+
 export function consumeOAuthState(state: string): OAuthState | null {
   const payload = oauthStates.get(state);
   if (!payload) return null;
