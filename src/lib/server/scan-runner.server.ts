@@ -30,11 +30,16 @@ import { listingMatchesRule } from "@/lib/alerts/match";
 import type { ScanSource } from "@/lib/marketplaces/types";
 import {
   bindFinalQuote,
+  buyerTimeZoneOf,
   evaluateAutoBuy,
   ledgerFromScanRuns,
   monthBoundary,
+  monthBoundaryInTimeZone,
+  outcomeUnknownHoldsFromPerRule,
   reservationBookFromScanRuns,
+  seedOutcomeUnknownHolds,
   tryReserve,
+  type AttemptState,
   type FinalQuoteRefusal,
   type ReservationBook,
   type ReservationRefusal,
@@ -43,6 +48,7 @@ import {
   loadAlertRules,
   persistAlertRun,
   persistScanRun,
+  listAlertRunsSince,
   listScanRunsSince,
   listUserScanRunsSince,
   type AlertRuleRow,
@@ -144,12 +150,31 @@ export type RunnerReservation = {
   listingId: string;
   ruleId: string;
   allInCents: number;
+  state?: AttemptState;
+  reservedAtMs?: number;
+  outcomeUnknownAtMs?: number | null;
 };
 
 /** Dry-run record of one reservation refusal in this tick. */
 export type RunnerReservationRefusal = {
   listingId: string;
   reason: ReservationRefusal;
+};
+
+/**
+ * Record of one outcome-unknown hold carried into this tick from the
+ * persisted dry-run records.  The resolved outcome is always "held"
+ * (DD-366 criterion 3): the listing stays locked, its reservation and
+ * budget stay in force, and it is never re-dispatched — only an
+ * authoritative outcome reconciles it.
+ */
+export type RunnerOutcomeUnknownHold = {
+  listingId: string;
+  ruleId: string;
+  allInCents: number;
+  reservedAtMs: number;
+  outcomeUnknownAtMs: number | null;
+  resolution: "held";
 };
 
 export type ScanRunnerOutput = {
@@ -165,6 +190,7 @@ export type ScanRunnerOutput = {
     quoteBindings?: RunnerQuoteBinding[];
     reservations?: RunnerReservation[];
     reservationRefusals?: RunnerReservationRefusal[];
+    outcomeUnknownHolds?: RunnerOutcomeUnknownHold[];
   }>;
 };
 
@@ -185,6 +211,15 @@ function rowToAlertRule(row: AlertRuleRow): AlertRule {
     marketplace: "ebay",
     ...serverAutoBuyDefaults(),
   };
+  const autoBuy: AutoBuyConfig = ab
+    ? { ...autoBuyDefaults, ...ab, marketplace: "ebay" }
+    : { ...autoBuyDefaults };
+  // The buyer's recorded timezone drives the cap windows only when it is
+  // a valid IANA name; a corrupt stored value is dropped here so it can
+  // never shift a window or crash a tick (buyerTimeZoneOf is the check).
+  const buyerTz = buyerTimeZoneOf(autoBuy);
+  if (buyerTz) autoBuy.buyerTimezone = buyerTz;
+  else delete autoBuy.buyerTimezone;
   return {
     id: row.id,
     enabled: row.enabled,
@@ -205,7 +240,7 @@ function rowToAlertRule(row: AlertRuleRow): AlertRule {
     phone: row.phone,
     pushoverUser: row.pushover_user,
     pushoverToken: row.pushover_token,
-    autoBuy: ab ? { ...autoBuyDefaults, ...ab, marketplace: "ebay" } : { ...autoBuyDefaults },
+    autoBuy,
   };
 }
 
@@ -239,7 +274,14 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
       // amount and claims the buyer's single card slot for the day, so
       // overlapping filters cannot both claim the same card against the
       // daily cap.  In-memory for this tick only — persisting the claim
-      // across ticks lands with the Order API attempts table.
+      // across ticks lands with the Order API attempts table.  The one
+      // cross-tick exception is the outcome-unknown hold (criterion 3):
+      // each book is re-seeded with the buyer's held listings from the
+      // persisted dry-run records when it is created, so a listing
+      // whose dispatch outcome is unknown stays locked across ticks
+      // and restarts.  A book's seed uses the timezone recorded on the
+      // first of the buyer's rules this tick evaluates; each rule's own
+      // spend ledger always uses that rule's recorded timezone.
       const reservationBooks = new Map<string, ReservationBook>();
 
       for (const rawRule of rules) {
@@ -304,25 +346,50 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
           // the daily / monthly caps hold across ticks (the runner ticks
           // once a minute; a zeroed ledger would enforce the caps per
           // tick, not per day / month).  Dry-run runs bought nothing and
-          // do not count as spend — see ledgerFromScanRuns.
-          const spendRuns = await listScanRunsSince(
-            rawRule.user_id,
-            rule.id,
-            monthBoundary(ruleStartedAt),
-          );
-          const ledger = ledgerFromScanRuns(spendRuns, ruleStartedAt);
+          // do not count as spend — see ledgerFromScanRuns.  The month
+          // window — the fetch cutoff and the ledger's own boundaries —
+          // is the buyer's recorded timezone when the rule carries one
+          // (criterion 4), so a run near a month edge counts in the
+          // buyer's month, not the server's.
+          const buyerTz = buyerTimeZoneOf(rule.autoBuy);
+          const monthStartMs = buyerTz
+            ? monthBoundaryInTimeZone(ruleStartedAt, buyerTz)
+            : monthBoundary(ruleStartedAt);
+          const spendRuns = await listScanRunsSince(rawRule.user_id, rule.id, monthStartMs);
+          const ledger = ledgerFromScanRuns(spendRuns, ruleStartedAt, buyerTz);
           let book = reservationBooks.get(rawRule.user_id);
+          let seededHolds: RunnerOutcomeUnknownHold[] = [];
           if (!book) {
             // Seed the shared book from the buyer's persisted spend
             // across ALL of their rules, so the cross-filter budgets
             // start from what the buyer already spent today / this
             // month — a zeroed book would let one filter's persisted
             // spend be re-reserved through another filter.
-            const userSpendRuns = await listUserScanRunsSince(
-              rawRule.user_id,
-              monthBoundary(ruleStartedAt),
+            const userSpendRuns = await listUserScanRunsSince(rawRule.user_id, monthStartMs);
+            book = reservationBookFromScanRuns(userSpendRuns, ruleStartedAt, buyerTz);
+            // Re-seed outcome-unknown holds from this month's persisted
+            // dry-run records (criterion 3): a listing whose dispatch
+            // outcome is unknown keeps its reservation and its lock
+            // until an authoritative outcome reconciles it, and this
+            // tick must refuse it rather than dispatch a second order.
+            // alert_runs is a tick-level record, so the buyer's holds
+            // are matched by their rule ids.
+            const buyerRuleIds = new Set(
+              rules.filter((r) => r.user_id === rawRule.user_id).map((r) => r.id),
             );
-            book = reservationBookFromScanRuns(userSpendRuns, ruleStartedAt);
+            const recentAlertRuns = await listAlertRunsSince(monthStartMs);
+            const holds = recentAlertRuns.flatMap((run) =>
+              outcomeUnknownHoldsFromPerRule(run.per_rule, buyerRuleIds),
+            );
+            seedOutcomeUnknownHolds(book, holds, ruleStartedAt, buyerTz);
+            seededHolds = holds.map((h) => ({
+              listingId: h.listingId,
+              ruleId: h.ruleId,
+              allInCents: h.allInCents,
+              reservedAtMs: h.reservedAtMs,
+              outcomeUnknownAtMs: h.outcomeUnknownAtMs,
+              resolution: "held",
+            }));
             reservationBooks.set(rawRule.user_id, book);
           }
           let accepted = 0;
@@ -384,6 +451,9 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
                 listingId: attempt.reservation.listingId,
                 ruleId: attempt.reservation.ruleId,
                 allInCents: attempt.reservation.allInCents,
+                state: attempt.reservation.state,
+                reservedAtMs: attempt.reservation.reservedAtMs,
+                outcomeUnknownAtMs: attempt.reservation.outcomeUnknownAtMs,
               });
               accepted += 1;
               totalCents += d.allInCents;
@@ -421,6 +491,7 @@ export async function runScanRunnerTick(data: RunnerInput = {}): Promise<ScanRun
             ...(quoteBindings.length ? { quoteBindings } : {}),
             ...(reservations.length ? { reservations } : {}),
             ...(reservationRefusals.length ? { reservationRefusals } : {}),
+            ...(seededHolds.length ? { outcomeUnknownHolds: seededHolds } : {}),
           });
         } catch (err) {
           const ruleFinishedAt = Date.now();
