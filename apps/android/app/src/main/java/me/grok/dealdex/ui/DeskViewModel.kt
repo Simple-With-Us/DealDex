@@ -58,6 +58,9 @@ data class DeskState(
 
 class DeskViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
+
+    /** Native session token for authenticated API calls (eBay OAuth start). */
+    fun sessionToken(): String = prefs.token
     private val _state = MutableStateFlow(DeskState())
     val state: StateFlow<DeskState> = _state
 
