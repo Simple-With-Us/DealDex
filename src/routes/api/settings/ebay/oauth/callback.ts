@@ -16,7 +16,7 @@
  * failure.
  */
 import { createFileRoute } from "@tanstack/react-router";
-import { handleEbayOAuthCallback } from "@/lib/server/ebay-oauth";
+import { handleEbayOAuthCallback, peekOAuthStateUserId } from "@/lib/server/ebay-oauth";
 import { requireUserId } from "@/lib/auth/verify.server";
 
 function settingsRedirect(suffix: string): Response {
@@ -41,7 +41,16 @@ export const Route = createFileRoute("/api/settings/ebay/oauth/callback")({
         try {
           userId = await requireUserId(bearer(request));
         } catch {
-          return settingsRedirect("?ebay=error");
+          // eBay's redirect is a top-level browser navigation: it carries
+          // the web session cookie when there is one, but a native user
+          // has no cookie in the system browser and no Authorization
+          // header rides a redirect.  Fall back to the OAuth state owner:
+          // the state was minted by an authenticated start call, is
+          // single-use and short-lived, and handleEbayOAuthCallback
+          // consumes it and re-checks the match before exchanging.
+          const stateUserId = peekOAuthStateUserId(state);
+          if (!stateUserId) return settingsRedirect("?ebay=error");
+          userId = stateUserId;
         }
         const result = await handleEbayOAuthCallback({ code, state }, userId);
         const status = result.status ?? 200;
