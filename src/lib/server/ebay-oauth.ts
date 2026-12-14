@@ -146,7 +146,10 @@ export async function handleEbayOAuthStart(
   const cfg = readEbayOAuthConfig(env);
   if (!cfg) {
     return Response.json(
-      { error: "eBay OAuth is not configured on the server (EBAY_APP_ID / EBAY_CERT_ID / EBAY_REDIRECT_URI)." },
+      {
+        error:
+          "eBay OAuth is not configured on the server (EBAY_APP_ID / EBAY_CERT_ID / EBAY_REDIRECT_URI).",
+      },
       { status: 503 },
     );
   }
@@ -194,7 +197,10 @@ export async function handleEbayOAuthCallback(
   {
     const cfg = readEbayOAuthConfig(env);
     if (!cfg) {
-      return Response.json({ error: "eBay OAuth is not configured on the server." }, { status: 503 });
+      return Response.json(
+        { error: "eBay OAuth is not configured on the server." },
+        { status: 503 },
+      );
     }
     if (!data.code || !data.state) {
       return Response.json({ error: "missing code or state" }, { status: 400 });
@@ -260,9 +266,7 @@ export const callbackEbayOAuth = createServerFn({ method: "POST" })
     code: typeof input.code === "string" ? input.code : "",
     state: typeof input.state === "string" ? input.state : "",
   }))
-  .handler(async ({ data, context }) =>
-    handleEbayOAuthCallback(data, currentUserId(context)),
-  );
+  .handler(async ({ data, context }) => handleEbayOAuthCallback(data, currentUserId(context)));
 
 /**
  * Refresh an access token against eBay using the stored refresh token.
