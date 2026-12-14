@@ -205,6 +205,13 @@ enum EbayOAuth {
     static func start() async throws -> URL {
         var req = URLRequest(url: URL(string: "https://dealdex.net/api/settings/ebay/oauth/start")!)
         req.httpMethod = "POST"
+        // The start route resolves the session from this bearer token (the
+        // native session from NativeAuth) or a cookie.  Without it the call
+        // is anonymous and the server answers 401 — it used to surface as a
+        // bare 500 (Sentry DEALDEX-1) because no credential was sent at all.
+        if !DeskStore.token.isEmpty {
+            req.setValue("Bearer \(DeskStore.token)", forHTTPHeaderField: "Authorization")
+        }
         let (data, _) = try await URLSession.shared.data(for: req)
         let payload = try JSONDecoder().decode(StartResponse.self, from: data)
         guard let url = URL(string: payload.url) else {

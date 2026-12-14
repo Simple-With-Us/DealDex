@@ -60,7 +60,7 @@ fun SettingsScreen(vm: DeskViewModel, state: DeskState) {
         ebayError = null
         scope.launch {
             try {
-                val url = withContext(Dispatchers.IO) { EbayOAuth.start(state.origin) }
+                val url = withContext(Dispatchers.IO) { EbayOAuth.start(state.origin, vm.sessionToken()) }
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                 intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 ctx.startActivity(intent)
@@ -188,7 +188,7 @@ fun SettingsScreen(vm: DeskViewModel, state: DeskState) {
  * back to the app, `account?ebay=connected` flips the row to Connected.
  */
 object EbayOAuth {
-    fun start(origin: String): String {
+    fun start(origin: String, token: String): String {
         val base = origin.trim().trimEnd('/').ifBlank { "https://dealdex.net" }
         val url = URL("$base/api/settings/ebay/oauth/start")
         val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -196,6 +196,12 @@ object EbayOAuth {
             connectTimeout = 15_000
             readTimeout = 15_000
             doOutput = false
+            // The start route resolves the session from this bearer token
+            // (the native session from NativeAuth) or a cookie.  Without it
+            // the call is anonymous and the server answers 401 — it used to
+            // surface as a bare 500 (Sentry DEALDEX-1) because no credential
+            // was sent at all.
+            if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
         }
         val code = conn.responseCode
         if (code !in 200..299) {
