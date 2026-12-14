@@ -130,7 +130,7 @@ Linear issue with the `simple-board` CLI; keep `STATUS.md` accurate. If the sand
 from GitHub, GitHub wins.
 After merge, Mac Grok should pull `~/apps/dealdex-grok` so the worktree matches.
 
-Live hosting is **not** this preview. The public site is dealdex.net; local host and deploy rules: `docs/HOSTING.md`. For fleet-wide hosting and routing, see [`Fleet-OPS/docs/DOMAINS-AND-ROUTING.md`](https://github.com/jaywedgeworth22/Fleet-OPS/blob/main/docs/DOMAINS-AND-ROUTING.md).
+Live hosting is **not** this preview. The public site is dealdex.net; local host and deploy rules: `docs/HOSTING.md`. For fleet-wide hosting and routing, see [`Fleet-OPS/docs/DOMAINS-AND-ROUTING.md`](https://github.com/Simple-With-Us/Fleet-OPS/blob/main/docs/DOMAINS-AND-ROUTING.md).
 
 Do not add a second Grok Build seat. Do not push `main` from this preview.
 
