@@ -3,5 +3,5 @@ plugins {
     // now targets. It requires Gradle 8.7, which is what the wrapper pins.
     id("com.android.application") version "9.5.3" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
-    id("io.sentry.android.gradle") version "6.28.0" apply false
+    id("io.sentry.android.gradle") version "6.29.0" apply false
 }
