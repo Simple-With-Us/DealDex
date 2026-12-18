@@ -37,6 +37,7 @@ jobs:
           bash scripts/ios-fleet/test-log-redact.sh
           node --test scripts/ios-fleet/test-asc-key.test.mjs
           node --test scripts/ios-fleet/test-asc-credentials.mjs
+          node --test scripts/test-ios-asc-key-preflight.mjs
           python3 scripts/sentry-ci-report-margins_test.py
           SENTRY_FLEET_DSN= python3 scripts/sentry-ci-report.py --park-ios-ship
 

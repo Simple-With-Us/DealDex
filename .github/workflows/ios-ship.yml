@@ -19,9 +19,9 @@ name: iOS TestFlight ship (GitHub-hosted macOS)
 #
 # Credentials (Infisical prod, names only, values are never printed):
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8   Fleet-OPS /asc (owner ruling
-#       2026-10-11; any app may use it, ruling 2026-10-17).  The same three
-#       names in this project's root are the fallback, with a warning, so a
-#       missing grant on the machine identity cannot silently stop shipping.
+#       2026-10-11; any app may use it, ruling 2026-10-17).  Fleet-OPS /asc
+#       is the only source:  if it cannot be read in full, the load step
+#       fails.  There is no project-root fallback (removed 2026-12-18).
 #   IOS_DIST_P12_BASE64, IOS_DIST_P12_PASSWORD   this project's root path.
 # scripts/ios-stage-asc-key.sh stages the key as a mode-600 file for the Apple
 # tools that can only read a key from disk (security import, altool,
@@ -58,6 +58,7 @@ on:
       - 'scripts/ios-recheck-tf-ready.sh'
       - 'scripts/ios-appstore-gm-prepare.sh'
       - 'scripts/ios-stage-asc-key.sh'
+      - 'scripts/ios-asc-key-preflight.mjs'
   workflow_dispatch:
   schedule:
     # Once an hour at :22, offset from Socratic.Trade ('*/30'), Congress.Trade
@@ -169,6 +170,7 @@ jobs:
             --path-prefix 'scripts/ios-recheck-tf-ready.sh' \
             --path-prefix 'scripts/ios-appstore-gm-prepare.sh' \
             --path-prefix 'scripts/ios-stage-asc-key.sh' \
+            --path-prefix 'scripts/ios-asc-key-preflight.mjs' \
             --repo-root "$GITHUB_WORKSPACE" \
             dealdex
 
@@ -251,10 +253,12 @@ jobs:
           # ASC API credentials live in the Fleet-OPS Infisical project under /asc
           # (owner ruling 2026-10-11; any app may use them, ruling 2026-10-17).
           # The distribution certificate stays in this app's project at / -- two
-          # sources, resolved independently.  If Fleet-OPS /asc cannot be read in
-          # full (for example the machine identity lacks the grant), fall back to
-          # the same three names in this project's root and say so, rather than
-          # stopping every ship.  Only names and the chosen source are logged.
+          # sources, resolved independently.  Fleet-OPS /asc is the only source
+          # for the ASC credential:  if it cannot be read in full (for example
+          # the machine identity lacks the grant), the step fails here with a
+          # named error.  There is no project-root fallback (removed
+          # 2026-12-18), so a missing grant can never silently substitute the
+          # stale copies in this project's root.  Only names are logged.
           FLEET_ASC_PROJECT_ID="8dae6d03-8f12-48b2-adf3-e5c1b881c8c5"
           FLEET_ASC_PATH="/asc"
           asc_get() {
@@ -269,10 +273,8 @@ jobs:
           if [ -z "$(asc_get ASC_KEY_ID "$ASC_SRC_PROJECT" "$ASC_SRC_PATH")" ] ||
              [ -z "$(asc_get ASC_ISSUER_ID "$ASC_SRC_PROJECT" "$ASC_SRC_PATH")" ] ||
              [ -z "$(asc_get ASC_KEY_P8 "$ASC_SRC_PROJECT" "$ASC_SRC_PATH")" ]; then
-            echo "::warning::Fleet-OPS /asc is not readable in full; using this project's root path for all three ASC credentials.  Grant the machine identity read on Fleet-OPS /asc."
-            ASC_SRC_PROJECT="$INFISICAL_PROJECT_ID"
-            ASC_SRC_PATH="/"
-            ASC_SRC_LABEL="project root"
+            echo "::error::Fleet-OPS /asc is not readable in full; the ASC credential has no other source and this ship stops here.  Grant the machine identity read on Fleet-OPS /asc." >&2
+            exit 1
           fi
           echo "ASC credential source: ${ASC_SRC_LABEL}"
 
@@ -350,6 +352,17 @@ jobs:
       # release hands that single value over via --build, so iOS and any
       # future paired platform upload the same number.  When the gate skips,
       # this step skips too and nothing is uploaded.
+      # Before any shipping work, prove the ASC key is usable right now.
+      # Exactly one verdict (scripts/ios-asc-key-preflight.mjs):  healthy and
+      # passing-rejection proceed; persistent-failure and unverified fail
+      # this step, so the run stops here instead of mid-ship.  A single 401
+      # is never treated as a dead key — Apple rejects valid keys
+      # transiently, and the preflight's bounded retry is what tells the
+      # two apart.
+      - name: Verify the ASC key (preflight)
+        if: steps.gate.outputs.should_ship == '1'
+        run: node scripts/ios-asc-key-preflight.mjs
+
       - name: Plan release build (once per release)
         id: plan-build
         if: steps.gate.outputs.should_ship == '1'

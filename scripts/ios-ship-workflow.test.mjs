@@ -61,6 +61,7 @@ test("ios-ship.yml targets dealdex / apps/ios on GitHub-hosted macos-latest", ()
     "scripts/ios-recheck-tf-ready.sh",
     "scripts/ios-appstore-gm-prepare.sh",
     "scripts/ios-stage-asc-key.sh",
+    "scripts/ios-asc-key-preflight.mjs",
   ]);
   const gatePrefixes = extractGatePrefixes(yml);
   assert.deepEqual([...gatePrefixes].sort(), [...pushPaths].sort());
@@ -304,11 +305,15 @@ test("ios-ship.yml is the auto-ship path: Fleet-OPS /asc, no standing overrides"
   assert.doesNotMatch(yml, /--force-ship/);
   assert.doesNotMatch(yml, /IOS_SHIP_PRIORITY/);
 
-  // ASC credentials come from Fleet-OPS /asc first; the project root is only a
-  // warned fallback.
+  // ASC credentials come from Fleet-OPS /asc only; an unreadable /asc fails
+  // the step.  The project-root fallback was removed 2026-12-18.
   assert.match(yml, /FLEET_ASC_PROJECT_ID="8dae6d03-8f12-48b2-adf3-e5c1b881c8c5"/);
   assert.match(yml, /FLEET_ASC_PATH="\/asc"/);
   assert.match(yml, /Fleet-OPS \/asc is not readable in full/);
+  assert.doesNotMatch(yml, /ASC_SRC_PROJECT="\$INFISICAL_PROJECT_ID"/);
+  assert.match(yml, /Verify the ASC key \(preflight\)/);
+  assert.match(yml, /node scripts\/ios-asc-key-preflight\.mjs/);
+  assert.doesNotMatch(yml, /ASC_SRC_LABEL="project root"/);
   assert.match(yml, /key_material="\$\(asc_get ASC_KEY_P8 "\$ASC_SRC_PROJECT" "\$ASC_SRC_PATH"\)"/);
 
   // Beta Xcode or a beta host OS must fail the job before any archive.
