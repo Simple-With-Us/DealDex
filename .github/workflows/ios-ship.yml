@@ -58,6 +58,7 @@ on:
       - 'scripts/ios-recheck-tf-ready.sh'
       - 'scripts/ios-appstore-gm-prepare.sh'
       - 'scripts/ios-stage-asc-key.sh'
+      - 'scripts/ios-asc-key-preflight.mjs'
   workflow_dispatch:
   schedule:
     # Once an hour at :22, offset from Socratic.Trade ('*/30'), Congress.Trade
@@ -169,6 +170,7 @@ jobs:
             --path-prefix 'scripts/ios-recheck-tf-ready.sh' \
             --path-prefix 'scripts/ios-appstore-gm-prepare.sh' \
             --path-prefix 'scripts/ios-stage-asc-key.sh' \
+            --path-prefix 'scripts/ios-asc-key-preflight.mjs' \
             --repo-root "$GITHUB_WORKSPACE" \
             dealdex
 
@@ -350,6 +352,17 @@ jobs:
       # release hands that single value over via --build, so iOS and any
       # future paired platform upload the same number.  When the gate skips,
       # this step skips too and nothing is uploaded.
+      # Before any shipping work, prove the ASC key is usable right now.
+      # Exactly one verdict (scripts/ios-asc-key-preflight.mjs):  healthy and
+      # passing-rejection proceed; persistent-failure and unverified fail
+      # this step, so the run stops here instead of mid-ship.  A single 401
+      # is never treated as a dead key — Apple rejects valid keys
+      # transiently, and the preflight's bounded retry is what tells the
+      # two apart.
+      - name: Verify the ASC key (preflight)
+        if: steps.gate.outputs.should_ship == '1'
+        run: node scripts/ios-asc-key-preflight.mjs
+
       - name: Plan release build (once per release)
         id: plan-build
         if: steps.gate.outputs.should_ship == '1'
