@@ -156,21 +156,28 @@ if grep -Fq '::warning::' "$tmp_dir/workflow-stdout"; then
   exit 1
 fi
 
-# An unreadable Fleet-OPS /asc falls back to the project root with a warning and
-# still imports, so a missing grant cannot silently stop shipping.
+# Fleet-OPS /asc is the only source.  An unreadable /asc fails the load step
+# with a named error and imports nothing:  there is no project-root fallback
+# (removed 2026-12-18), so a missing grant can never silently substitute the
+# stale copies in this project's root.
 : > "$tmp_dir/fallback-env"
-env -u ASC_KEY_P8 PATH="$tmp_dir/bin:$PATH" \
+if env -u ASC_KEY_P8 PATH="$tmp_dir/bin:$PATH" \
   GITHUB_WORKSPACE="$tmp_dir/workspace" GITHUB_ENV="$tmp_dir/fallback-env" \
   INFISICAL_PROJECT_ID=synthetic-project \
   INFISICAL_UNIVERSAL_AUTH_CLIENT_ID=synthetic-client \
   INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET=synthetic-secret \
   ASC_TEST_FIXTURE="$tmp_dir/fixture" ASC_TEST_IMPORT_MARKER="$tmp_dir/fallback-import" \
   ASC_TEST_FLEET_EMPTY=1 bash "$tmp_dir/workflow-load.sh" \
-  > "$tmp_dir/fallback-stdout" 2> "$tmp_dir/fallback-stderr"
-[[ -e "$tmp_dir/fallback-import" ]]
-grep -Fq '::warning::Fleet-OPS /asc is not readable in full' "$tmp_dir/fallback-stdout"
-grep -Fq 'ASC credential source: project root' "$tmp_dir/fallback-stdout"
-cmp "$tmp_dir/fixture" "$(sed -n 's/^ASC_KEY_PATH=//p' "$tmp_dir/fallback-env")"
-[[ ! -s "$tmp_dir/fallback-stderr" ]]
+  > "$tmp_dir/fallback-stdout" 2> "$tmp_dir/fallback-stderr"; then
+  echo 'unreadable Fleet-OPS /asc was accepted' >&2
+  exit 1
+fi
+[[ ! -e "$tmp_dir/fallback-import" ]]
+grep -Fq '::error::Fleet-OPS /asc is not readable in full; the ASC credential has no other source' "$tmp_dir/fallback-stderr"
+if grep -Fq 'ASC credential source:' "$tmp_dir/fallback-stdout"; then
+  echo 'unreadable Fleet-OPS /asc still named a credential source' >&2
+  exit 1
+fi
+[[ -z "$(sed -n 's/^ASC_KEY_PATH=//p' "$tmp_dir/fallback-env")" ]]
 
 echo 'synthetic ASC key-file and workflow handoff passed'
