@@ -41,14 +41,8 @@ export function getDbSource(): DbSource {
  *   const rows2 = await sql.query("select * from todos where id = $1", [id]);
  */
 export interface Sql {
-  <T = Record<string, unknown>>(
-    strings: TemplateStringsArray,
-    ...values: unknown[]
-  ): Promise<T[]>;
-  query<T = Record<string, unknown>>(
-    text: string,
-    params?: unknown[],
-  ): Promise<T[]>;
+  <T = Record<string, unknown>>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T[]>;
+  query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<T[]>;
 }
 
 /**
@@ -77,10 +71,7 @@ async function loadMigrationFiles(): Promise<Array<[name: string, text: string]>
   if (typeof (import.meta as { glob?: unknown }).glob === "function") {
     migrations = (
       import.meta as unknown as {
-        glob: (
-          pattern: string,
-          options?: Record<string, unknown>,
-        ) => Record<string, string>;
+        glob: (pattern: string, options?: Record<string, unknown>) => Record<string, string>;
       }
     ).glob("/migrations/*.sql", {
       query: "?raw",
@@ -238,9 +229,7 @@ async function createPgliteSql(): Promise<Sql> {
   // serialized on a global chain so concurrent callers never double-apply.
   const migrate = async (): Promise<void> => {
     const files = await loadMigrationFiles();
-    const doneRows = await pg.query<{ name: string }>(
-      "select name from _migrations",
-    );
+    const doneRows = await pg.query<{ name: string }>("select name from _migrations");
     const done = new Set(doneRows.rows.map((r) => r.name));
     for (const [name, text] of files) {
       if (done.has(name)) continue;

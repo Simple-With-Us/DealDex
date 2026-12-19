@@ -65,7 +65,9 @@ export type EbayBrowseConfig = {
   searchUrl?: string;
 };
 
-export function readEbayBrowseConfig(env: Record<string, string | undefined> = defaultServerEnv()): EbayBrowseConfig | null {
+export function readEbayBrowseConfig(
+  env: Record<string, string | undefined> = defaultServerEnv(),
+): EbayBrowseConfig | null {
   const appId = env.EBAY_APP_ID?.trim();
   const certId = env.EBAY_CERT_ID?.trim();
   if (!appId || !certId) return null;
@@ -80,7 +82,9 @@ export function readEbayBrowseConfig(env: Record<string, string | undefined> = d
   };
 }
 
-export function searchEbayBrowseEnabled(env: Record<string, string | undefined> = defaultServerEnv()): boolean {
+export function searchEbayBrowseEnabled(
+  env: Record<string, string | undefined> = defaultServerEnv(),
+): boolean {
   return Boolean(readEbayBrowseConfig(env));
 }
 
@@ -121,7 +125,7 @@ export async function getEbayBrowseToken(
   const token = typeof json.access_token === "string" ? json.access_token : "";
   const expires = typeof json.expires_in === "number" ? json.expires_in : 7200;
   if (!token) throw new Error("eBay token response missing access_token");
-  const expiresAt = Date.now() + Math.max(60_000, (expires * 1000) - TOKEN_REFRESH_SKEW_MS);
+  const expiresAt = Date.now() + Math.max(60_000, expires * 1000 - TOKEN_REFRESH_SKEW_MS);
   tokenCache.set(cfg.appId, { token, expiresAt });
   return token;
 }
@@ -356,13 +360,16 @@ export function parseEbayBrowseItem(item: unknown): LiveListing | null {
   const priceRecord = isRecord(item.price) ? item.price : null;
   const priceValue = priceRecord?.value;
   const price = parseMoney(
-    typeof priceValue === "string" || typeof priceValue === "number" ? String(priceValue) : undefined,
+    typeof priceValue === "string" || typeof priceValue === "number"
+      ? String(priceValue)
+      : undefined,
   );
   if (price == null || price < 2.5 || price >= 1_000_000) return null;
   const shipping = firstShipping(item.shippingOptions) ?? ASSUMED_SHIPPING.ebay;
   const imageRecord = isRecord(item.image) ? item.image : null;
   const image = typeof imageRecord?.imageUrl === "string" ? imageRecord.imageUrl : null;
-  const url = typeof item.itemWebUrl === "string" ? item.itemWebUrl : `https://www.ebay.com/itm/${id}`;
+  const url =
+    typeof item.itemWebUrl === "string" ? item.itemWebUrl : `https://www.ebay.com/itm/${id}`;
   const listedAt =
     typeof item.itemCreationDate === "string" && item.itemCreationDate.length > 0
       ? item.itemCreationDate

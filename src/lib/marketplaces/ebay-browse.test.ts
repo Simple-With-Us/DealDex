@@ -149,7 +149,11 @@ describe("parseEbayBrowseItem", () => {
 
   it("rejects SKIP_LISTING titles", () => {
     assert.equal(
-      parseEbayBrowseItem({ itemId: "1", title: "Choose Your Own Booster Box", price: { value: "10" } }),
+      parseEbayBrowseItem({
+        itemId: "1",
+        title: "Choose Your Own Booster Box",
+        price: { value: "10" },
+      }),
       null,
     );
   });

@@ -81,9 +81,7 @@ function Login() {
       await signIn(providerId, { callbackURL });
     } catch (err) {
       const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : `Could not sign in with ${label}.`;
+        err instanceof Error && err.message ? err.message : `Could not sign in with ${label}.`;
       setError(msg);
       toast.error(msg);
     } finally {
@@ -116,9 +114,7 @@ function Login() {
                 onClick={() => void startProvider(p.id, p.label)}
               >
                 <ProviderIcon id={p.id} />
-                <span>
-                  {busyProvider === p.id ? "Opening…" : <>Continue with {p.label}</>}
-                </span>
+                <span>{busyProvider === p.id ? "Opening…" : <>Continue with {p.label}</>}</span>
               </Button>
             ))}
             {error && (

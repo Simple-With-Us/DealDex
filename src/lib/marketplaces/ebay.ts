@@ -13,11 +13,7 @@ import { fetchJina, parseJinaEbay } from "./jina";
 import { defaultServerEnv } from "@/lib/server/app-settings";
 import type { LiveListing } from "./types";
 import { parseEbaySellerFromText } from "./seller";
-import {
-  filterBrowseByQuery,
-  searchEbayBrowse,
-  searchEbayBrowseEnabled,
-} from "./ebay-browse";
+import { filterBrowseByQuery, searchEbayBrowse, searchEbayBrowseEnabled } from "./ebay-browse";
 import { EBAY_SCAN_CAP } from "./caps";
 import { fetchWithPool } from "@/lib/server/proxy-pool";
 
@@ -147,8 +143,9 @@ export function parseEbayHtml(html: string, query = ""): LiveListing[] {
       if (price == null || price < 2.5 || price >= 1_000_000) continue;
 
       const img =
-        chunk.match(/(?:data-defer-load|src)="?(https:\/\/i\.ebayimg\.com\/images\/g\/[^ "']+)/)?.[1] ??
-        null;
+        chunk.match(
+          /(?:data-defer-load|src)="?(https:\/\/i\.ebayimg\.com\/images\/g\/[^ "']+)/,
+        )?.[1] ?? null;
       const shipText = chunk.match(/s-item__(?:shipping|logisticsCost)[^>]*>([^<]{3,80})/i)?.[1];
       const shipTail = priceMatch?.index != null ? chunk.slice(priceMatch.index) : chunk;
       const ship = parseShipping(shipText ?? shipTail, "ebay");

@@ -41,7 +41,9 @@ const SANDBOX_TOKEN = "https://api.sandbox.ebay.com/identity/v1/oauth2/token";
 
 const DEFAULT_OAUTH_SCOPES = ["https://api.ebay.com/oauth/api_scope"];
 
-function readEbayOAuthScopes(env: Record<string, string | undefined> = defaultServerEnv()): string[] {
+function readEbayOAuthScopes(
+  env: Record<string, string | undefined> = defaultServerEnv(),
+): string[] {
   const raw = env.EBAY_OAUTH_SCOPES?.trim();
   if (!raw) return DEFAULT_OAUTH_SCOPES;
   const parsed = raw.split(/\s+/).filter(Boolean);
@@ -308,7 +310,8 @@ export async function handleEbayOAuthCallback(
     }
     const expiresIn = typeof json.expires_in === "number" ? json.expires_in : 7200;
     const expiry = new Date(Date.now() + Math.max(0, expiresIn - 300) * 1000).toISOString();
-    const scopes = typeof json.scope === "string" ? json.scope.split(" ") : readEbayOAuthScopes(env);
+    const scopes =
+      typeof json.scope === "string" ? json.scope.split(" ") : readEbayOAuthScopes(env);
 
     await upsertUserSettings(userId, {
       ebay_refresh_token: json.refresh_token,

@@ -148,13 +148,15 @@ export const Route = createFileRoute("/api/native/oauth")({
           // The challenge comes from OUR record of this flow, never from the
           // caller. A state we did not issue (or already spent) ends here.
           const state = url.searchParams.get("state") ?? "";
-          const challenge = state ? await takePendingAuth(state).catch((err) => {
-            console.error(
-              "[native/oauth] takePendingAuth failed:",
-              err instanceof Error ? err.name : "unknown",
-            );
-            return null;
-          }) : null;
+          const challenge = state
+            ? await takePendingAuth(state).catch((err) => {
+                console.error(
+                  "[native/oauth] takePendingAuth failed:",
+                  err instanceof Error ? err.name : "unknown",
+                );
+                return null;
+              })
+            : null;
           if (!challenge) {
             return nativeRedirect({ error: "sign_in_expired" });
           }

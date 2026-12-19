@@ -466,7 +466,9 @@ function AutoBuyBlock({
             value={cfg.buyerTimezone ?? ""}
             placeholder="America/New_York"
             onChange={(e) =>
-              updateCfg({ buyerTimezone: e.target.value.trim() ? e.target.value.trim() : undefined })
+              updateCfg({
+                buyerTimezone: e.target.value.trim() ? e.target.value.trim() : undefined,
+              })
             }
           />
         </label>

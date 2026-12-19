@@ -127,7 +127,13 @@ export async function scanAndScore(
   sources: ScanSource[],
   keys: DeskKeys = {},
   options: { userProxyUrl?: string | null } = {},
-): Promise<{ rows: ScoredListing[]; ebay: number; mercari: number; notes: string[]; errors?: string[] }> {
+): Promise<{
+  rows: ScoredListing[];
+  ebay: number;
+  mercari: number;
+  notes: string[];
+  errors?: string[];
+}> {
   const notes: string[] = [];
   const errors: string[] = [];
   const listings: LiveListing[] = [];
@@ -171,7 +177,9 @@ export async function scanAndScore(
   const mercari = listings.filter((l) => l.marketplace === "mercari").length;
   if (sources.includes("ebay") && ebay === 0) {
     if (!searchEbayBrowseEnabled(env)) {
-      errors.push("ebay: EBAY_APP_ID/EBAY_CERT_ID not configured; fallback sources returned 0 rows.");
+      errors.push(
+        "ebay: EBAY_APP_ID/EBAY_CERT_ID not configured; fallback sources returned 0 rows.",
+      );
     }
     notes.push("eBay returned no singles for that search.");
   }

@@ -8,512 +8,510 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
-import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as AlertsRouteImport } from './routes/alerts'
-import { Route as InstallRouteImport } from './routes/install'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as PrivacyRouteImport } from './routes/privacy'
-import { Route as PrivacyPolicyRouteImport } from './routes/privacy-policy'
-import { Route as SavedRouteImport } from './routes/saved'
-import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as ApiHealthRouteImport } from './routes/api/health'
-import { Route as CardCardIdRouteImport } from './routes/card.$cardId'
-import { Route as ApiAdminSettingsRouteImport } from './routes/api/admin/settings'
-import { Route as ApiAlertsRunRouteImport } from './routes/api/alerts/run'
-import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
-import { Route as ApiNativeAlertsRouteImport } from './routes/api/native/alerts'
-import { Route as ApiNativeAppleSigninRouteImport } from './routes/api/native/apple-signin'
-import { Route as ApiNativeExchangeRouteImport } from './routes/api/native/exchange'
-import { Route as ApiNativeKeysRouteImport } from './routes/api/native/keys'
-import { Route as ApiNativeOauthRouteImport } from './routes/api/native/oauth'
-import { Route as ApiNativeSavedRouteImport } from './routes/api/native/saved'
-import { Route as ApiNativeScanRouteImport } from './routes/api/native/scan'
-import { Route as ApiNativeSessionRouteImport } from './routes/api/native/session'
-import { Route as ApiSettingsIndexRouteImport } from './routes/api/settings/index'
-import { Route as ApiSettingsEbayOauthCallbackRouteImport } from './routes/api/settings/ebay/oauth/callback'
-import { Route as ApiSettingsEbayOauthStartRouteImport } from './routes/api/settings/ebay/oauth/start'
+import { Route as rootRouteImport } from "./routes/__root";
+import { Route as IndexRouteImport } from "./routes/index";
+import { Route as AlertsRouteImport } from "./routes/alerts";
+import { Route as InstallRouteImport } from "./routes/install";
+import { Route as LoginRouteImport } from "./routes/login";
+import { Route as PrivacyRouteImport } from "./routes/privacy";
+import { Route as PrivacyPolicyRouteImport } from "./routes/privacy-policy";
+import { Route as SavedRouteImport } from "./routes/saved";
+import { Route as SettingsRouteImport } from "./routes/settings";
+import { Route as ApiHealthRouteImport } from "./routes/api/health";
+import { Route as CardCardIdRouteImport } from "./routes/card.$cardId";
+import { Route as ApiAdminSettingsRouteImport } from "./routes/api/admin/settings";
+import { Route as ApiAlertsRunRouteImport } from "./routes/api/alerts/run";
+import { Route as ApiAuthSplatRouteImport } from "./routes/api/auth/$";
+import { Route as ApiNativeAlertsRouteImport } from "./routes/api/native/alerts";
+import { Route as ApiNativeAppleSigninRouteImport } from "./routes/api/native/apple-signin";
+import { Route as ApiNativeExchangeRouteImport } from "./routes/api/native/exchange";
+import { Route as ApiNativeKeysRouteImport } from "./routes/api/native/keys";
+import { Route as ApiNativeOauthRouteImport } from "./routes/api/native/oauth";
+import { Route as ApiNativeSavedRouteImport } from "./routes/api/native/saved";
+import { Route as ApiNativeScanRouteImport } from "./routes/api/native/scan";
+import { Route as ApiNativeSessionRouteImport } from "./routes/api/native/session";
+import { Route as ApiSettingsIndexRouteImport } from "./routes/api/settings/index";
+import { Route as ApiSettingsEbayOauthCallbackRouteImport } from "./routes/api/settings/ebay/oauth/callback";
+import { Route as ApiSettingsEbayOauthStartRouteImport } from "./routes/api/settings/ebay/oauth/start";
 
 const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+  id: "/",
+  path: "/",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const AlertsRoute = AlertsRouteImport.update({
-  id: '/alerts',
-  path: '/alerts',
+  id: "/alerts",
+  path: "/alerts",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const InstallRoute = InstallRouteImport.update({
-  id: '/install',
-  path: '/install',
+  id: "/install",
+  path: "/install",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
+  id: "/login",
+  path: "/login",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const PrivacyRoute = PrivacyRouteImport.update({
-  id: '/privacy',
-  path: '/privacy',
+  id: "/privacy",
+  path: "/privacy",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const PrivacyPolicyRoute = PrivacyPolicyRouteImport.update({
-  id: '/privacy-policy',
-  path: '/privacy-policy',
+  id: "/privacy-policy",
+  path: "/privacy-policy",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const SavedRoute = SavedRouteImport.update({
-  id: '/saved',
-  path: '/saved',
+  id: "/saved",
+  path: "/saved",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const SettingsRoute = SettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
+  id: "/settings",
+  path: "/settings",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiHealthRoute = ApiHealthRouteImport.update({
-  id: '/api/health',
-  path: '/api/health',
+  id: "/api/health",
+  path: "/api/health",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const CardCardIdRoute = CardCardIdRouteImport.update({
-  id: '/card/$cardId',
-  path: '/card/$cardId',
+  id: "/card/$cardId",
+  path: "/card/$cardId",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiAdminSettingsRoute = ApiAdminSettingsRouteImport.update({
-  id: '/api/admin/settings',
-  path: '/api/admin/settings',
+  id: "/api/admin/settings",
+  path: "/api/admin/settings",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiAlertsRunRoute = ApiAlertsRunRouteImport.update({
-  id: '/api/alerts/run',
-  path: '/api/alerts/run',
+  id: "/api/alerts/run",
+  path: "/api/alerts/run",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
-  id: '/api/auth/$',
-  path: '/api/auth/$',
+  id: "/api/auth/$",
+  path: "/api/auth/$",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiNativeAlertsRoute = ApiNativeAlertsRouteImport.update({
-  id: '/api/native/alerts',
-  path: '/api/native/alerts',
+  id: "/api/native/alerts",
+  path: "/api/native/alerts",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiNativeAppleSigninRoute = ApiNativeAppleSigninRouteImport.update({
-  id: '/api/native/apple-signin',
-  path: '/api/native/apple-signin',
+  id: "/api/native/apple-signin",
+  path: "/api/native/apple-signin",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiNativeExchangeRoute = ApiNativeExchangeRouteImport.update({
-  id: '/api/native/exchange',
-  path: '/api/native/exchange',
+  id: "/api/native/exchange",
+  path: "/api/native/exchange",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiNativeKeysRoute = ApiNativeKeysRouteImport.update({
-  id: '/api/native/keys',
-  path: '/api/native/keys',
+  id: "/api/native/keys",
+  path: "/api/native/keys",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiNativeOauthRoute = ApiNativeOauthRouteImport.update({
-  id: '/api/native/oauth',
-  path: '/api/native/oauth',
+  id: "/api/native/oauth",
+  path: "/api/native/oauth",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiNativeSavedRoute = ApiNativeSavedRouteImport.update({
-  id: '/api/native/saved',
-  path: '/api/native/saved',
+  id: "/api/native/saved",
+  path: "/api/native/saved",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiNativeScanRoute = ApiNativeScanRouteImport.update({
-  id: '/api/native/scan',
-  path: '/api/native/scan',
+  id: "/api/native/scan",
+  path: "/api/native/scan",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiNativeSessionRoute = ApiNativeSessionRouteImport.update({
-  id: '/api/native/session',
-  path: '/api/native/session',
+  id: "/api/native/session",
+  path: "/api/native/session",
   getParentRoute: () => rootRouteImport,
-} as any)
+} as any);
 const ApiSettingsIndexRoute = ApiSettingsIndexRouteImport.update({
-  id: '/api/settings/',
-  path: '/api/settings/',
+  id: "/api/settings/",
+  path: "/api/settings/",
   getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSettingsEbayOauthCallbackRoute =
-  ApiSettingsEbayOauthCallbackRouteImport.update({
-    id: '/api/settings/ebay/oauth/callback',
-    path: '/api/settings/ebay/oauth/callback',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiSettingsEbayOauthStartRoute =
-  ApiSettingsEbayOauthStartRouteImport.update({
-    id: '/api/settings/ebay/oauth/start',
-    path: '/api/settings/ebay/oauth/start',
-    getParentRoute: () => rootRouteImport,
-  } as any)
+} as any);
+const ApiSettingsEbayOauthCallbackRoute = ApiSettingsEbayOauthCallbackRouteImport.update({
+  id: "/api/settings/ebay/oauth/callback",
+  path: "/api/settings/ebay/oauth/callback",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const ApiSettingsEbayOauthStartRoute = ApiSettingsEbayOauthStartRouteImport.update({
+  id: "/api/settings/ebay/oauth/start",
+  path: "/api/settings/ebay/oauth/start",
+  getParentRoute: () => rootRouteImport,
+} as any);
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/alerts': typeof AlertsRoute
-  '/install': typeof InstallRoute
-  '/login': typeof LoginRoute
-  '/privacy': typeof PrivacyRoute
-  '/privacy-policy': typeof PrivacyPolicyRoute
-  '/saved': typeof SavedRoute
-  '/settings': typeof SettingsRoute
-  '/api/health': typeof ApiHealthRoute
-  '/card/$cardId': typeof CardCardIdRoute
-  '/api/admin/settings': typeof ApiAdminSettingsRoute
-  '/api/alerts/run': typeof ApiAlertsRunRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/native/alerts': typeof ApiNativeAlertsRoute
-  '/api/native/apple-signin': typeof ApiNativeAppleSigninRoute
-  '/api/native/exchange': typeof ApiNativeExchangeRoute
-  '/api/native/keys': typeof ApiNativeKeysRoute
-  '/api/native/oauth': typeof ApiNativeOauthRoute
-  '/api/native/saved': typeof ApiNativeSavedRoute
-  '/api/native/scan': typeof ApiNativeScanRoute
-  '/api/native/session': typeof ApiNativeSessionRoute
-  '/api/settings/': typeof ApiSettingsIndexRoute
-  '/api/settings/ebay/oauth/callback': typeof ApiSettingsEbayOauthCallbackRoute
-  '/api/settings/ebay/oauth/start': typeof ApiSettingsEbayOauthStartRoute
+  "/": typeof IndexRoute;
+  "/alerts": typeof AlertsRoute;
+  "/install": typeof InstallRoute;
+  "/login": typeof LoginRoute;
+  "/privacy": typeof PrivacyRoute;
+  "/privacy-policy": typeof PrivacyPolicyRoute;
+  "/saved": typeof SavedRoute;
+  "/settings": typeof SettingsRoute;
+  "/api/health": typeof ApiHealthRoute;
+  "/card/$cardId": typeof CardCardIdRoute;
+  "/api/admin/settings": typeof ApiAdminSettingsRoute;
+  "/api/alerts/run": typeof ApiAlertsRunRoute;
+  "/api/auth/$": typeof ApiAuthSplatRoute;
+  "/api/native/alerts": typeof ApiNativeAlertsRoute;
+  "/api/native/apple-signin": typeof ApiNativeAppleSigninRoute;
+  "/api/native/exchange": typeof ApiNativeExchangeRoute;
+  "/api/native/keys": typeof ApiNativeKeysRoute;
+  "/api/native/oauth": typeof ApiNativeOauthRoute;
+  "/api/native/saved": typeof ApiNativeSavedRoute;
+  "/api/native/scan": typeof ApiNativeScanRoute;
+  "/api/native/session": typeof ApiNativeSessionRoute;
+  "/api/settings/": typeof ApiSettingsIndexRoute;
+  "/api/settings/ebay/oauth/callback": typeof ApiSettingsEbayOauthCallbackRoute;
+  "/api/settings/ebay/oauth/start": typeof ApiSettingsEbayOauthStartRoute;
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/alerts': typeof AlertsRoute
-  '/install': typeof InstallRoute
-  '/login': typeof LoginRoute
-  '/privacy': typeof PrivacyRoute
-  '/privacy-policy': typeof PrivacyPolicyRoute
-  '/saved': typeof SavedRoute
-  '/settings': typeof SettingsRoute
-  '/api/health': typeof ApiHealthRoute
-  '/card/$cardId': typeof CardCardIdRoute
-  '/api/admin/settings': typeof ApiAdminSettingsRoute
-  '/api/alerts/run': typeof ApiAlertsRunRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/native/alerts': typeof ApiNativeAlertsRoute
-  '/api/native/apple-signin': typeof ApiNativeAppleSigninRoute
-  '/api/native/exchange': typeof ApiNativeExchangeRoute
-  '/api/native/keys': typeof ApiNativeKeysRoute
-  '/api/native/oauth': typeof ApiNativeOauthRoute
-  '/api/native/saved': typeof ApiNativeSavedRoute
-  '/api/native/scan': typeof ApiNativeScanRoute
-  '/api/native/session': typeof ApiNativeSessionRoute
-  '/api/settings': typeof ApiSettingsIndexRoute
-  '/api/settings/ebay/oauth/callback': typeof ApiSettingsEbayOauthCallbackRoute
-  '/api/settings/ebay/oauth/start': typeof ApiSettingsEbayOauthStartRoute
+  "/": typeof IndexRoute;
+  "/alerts": typeof AlertsRoute;
+  "/install": typeof InstallRoute;
+  "/login": typeof LoginRoute;
+  "/privacy": typeof PrivacyRoute;
+  "/privacy-policy": typeof PrivacyPolicyRoute;
+  "/saved": typeof SavedRoute;
+  "/settings": typeof SettingsRoute;
+  "/api/health": typeof ApiHealthRoute;
+  "/card/$cardId": typeof CardCardIdRoute;
+  "/api/admin/settings": typeof ApiAdminSettingsRoute;
+  "/api/alerts/run": typeof ApiAlertsRunRoute;
+  "/api/auth/$": typeof ApiAuthSplatRoute;
+  "/api/native/alerts": typeof ApiNativeAlertsRoute;
+  "/api/native/apple-signin": typeof ApiNativeAppleSigninRoute;
+  "/api/native/exchange": typeof ApiNativeExchangeRoute;
+  "/api/native/keys": typeof ApiNativeKeysRoute;
+  "/api/native/oauth": typeof ApiNativeOauthRoute;
+  "/api/native/saved": typeof ApiNativeSavedRoute;
+  "/api/native/scan": typeof ApiNativeScanRoute;
+  "/api/native/session": typeof ApiNativeSessionRoute;
+  "/api/settings": typeof ApiSettingsIndexRoute;
+  "/api/settings/ebay/oauth/callback": typeof ApiSettingsEbayOauthCallbackRoute;
+  "/api/settings/ebay/oauth/start": typeof ApiSettingsEbayOauthStartRoute;
 }
 export interface FileRoutesById {
-  __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/alerts': typeof AlertsRoute
-  '/install': typeof InstallRoute
-  '/login': typeof LoginRoute
-  '/privacy': typeof PrivacyRoute
-  '/privacy-policy': typeof PrivacyPolicyRoute
-  '/saved': typeof SavedRoute
-  '/settings': typeof SettingsRoute
-  '/api/health': typeof ApiHealthRoute
-  '/card/$cardId': typeof CardCardIdRoute
-  '/api/admin/settings': typeof ApiAdminSettingsRoute
-  '/api/alerts/run': typeof ApiAlertsRunRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/native/alerts': typeof ApiNativeAlertsRoute
-  '/api/native/apple-signin': typeof ApiNativeAppleSigninRoute
-  '/api/native/exchange': typeof ApiNativeExchangeRoute
-  '/api/native/keys': typeof ApiNativeKeysRoute
-  '/api/native/oauth': typeof ApiNativeOauthRoute
-  '/api/native/saved': typeof ApiNativeSavedRoute
-  '/api/native/scan': typeof ApiNativeScanRoute
-  '/api/native/session': typeof ApiNativeSessionRoute
-  '/api/settings/': typeof ApiSettingsIndexRoute
-  '/api/settings/ebay/oauth/callback': typeof ApiSettingsEbayOauthCallbackRoute
-  '/api/settings/ebay/oauth/start': typeof ApiSettingsEbayOauthStartRoute
+  __root__: typeof rootRouteImport;
+  "/": typeof IndexRoute;
+  "/alerts": typeof AlertsRoute;
+  "/install": typeof InstallRoute;
+  "/login": typeof LoginRoute;
+  "/privacy": typeof PrivacyRoute;
+  "/privacy-policy": typeof PrivacyPolicyRoute;
+  "/saved": typeof SavedRoute;
+  "/settings": typeof SettingsRoute;
+  "/api/health": typeof ApiHealthRoute;
+  "/card/$cardId": typeof CardCardIdRoute;
+  "/api/admin/settings": typeof ApiAdminSettingsRoute;
+  "/api/alerts/run": typeof ApiAlertsRunRoute;
+  "/api/auth/$": typeof ApiAuthSplatRoute;
+  "/api/native/alerts": typeof ApiNativeAlertsRoute;
+  "/api/native/apple-signin": typeof ApiNativeAppleSigninRoute;
+  "/api/native/exchange": typeof ApiNativeExchangeRoute;
+  "/api/native/keys": typeof ApiNativeKeysRoute;
+  "/api/native/oauth": typeof ApiNativeOauthRoute;
+  "/api/native/saved": typeof ApiNativeSavedRoute;
+  "/api/native/scan": typeof ApiNativeScanRoute;
+  "/api/native/session": typeof ApiNativeSessionRoute;
+  "/api/settings/": typeof ApiSettingsIndexRoute;
+  "/api/settings/ebay/oauth/callback": typeof ApiSettingsEbayOauthCallbackRoute;
+  "/api/settings/ebay/oauth/start": typeof ApiSettingsEbayOauthStartRoute;
 }
 export interface FileRouteTypes {
-  fileRoutesByFullPath: FileRoutesByFullPath
+  fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
-    | '/'
-    | '/alerts'
-    | '/install'
-    | '/login'
-    | '/privacy'
-    | '/privacy-policy'
-    | '/saved'
-    | '/settings'
-    | '/api/health'
-    | '/card/$cardId'
-    | '/api/admin/settings'
-    | '/api/alerts/run'
-    | '/api/auth/$'
-    | '/api/native/alerts'
-    | '/api/native/apple-signin'
-    | '/api/native/exchange'
-    | '/api/native/keys'
-    | '/api/native/oauth'
-    | '/api/native/saved'
-    | '/api/native/scan'
-    | '/api/native/session'
-    | '/api/settings/'
-    | '/api/settings/ebay/oauth/callback'
-    | '/api/settings/ebay/oauth/start'
-  fileRoutesByTo: FileRoutesByTo
+    | "/"
+    | "/alerts"
+    | "/install"
+    | "/login"
+    | "/privacy"
+    | "/privacy-policy"
+    | "/saved"
+    | "/settings"
+    | "/api/health"
+    | "/card/$cardId"
+    | "/api/admin/settings"
+    | "/api/alerts/run"
+    | "/api/auth/$"
+    | "/api/native/alerts"
+    | "/api/native/apple-signin"
+    | "/api/native/exchange"
+    | "/api/native/keys"
+    | "/api/native/oauth"
+    | "/api/native/saved"
+    | "/api/native/scan"
+    | "/api/native/session"
+    | "/api/settings/"
+    | "/api/settings/ebay/oauth/callback"
+    | "/api/settings/ebay/oauth/start";
+  fileRoutesByTo: FileRoutesByTo;
   to:
-    | '/'
-    | '/alerts'
-    | '/install'
-    | '/login'
-    | '/privacy'
-    | '/privacy-policy'
-    | '/saved'
-    | '/settings'
-    | '/api/health'
-    | '/card/$cardId'
-    | '/api/admin/settings'
-    | '/api/alerts/run'
-    | '/api/auth/$'
-    | '/api/native/alerts'
-    | '/api/native/apple-signin'
-    | '/api/native/exchange'
-    | '/api/native/keys'
-    | '/api/native/oauth'
-    | '/api/native/saved'
-    | '/api/native/scan'
-    | '/api/native/session'
-    | '/api/settings'
-    | '/api/settings/ebay/oauth/callback'
-    | '/api/settings/ebay/oauth/start'
+    | "/"
+    | "/alerts"
+    | "/install"
+    | "/login"
+    | "/privacy"
+    | "/privacy-policy"
+    | "/saved"
+    | "/settings"
+    | "/api/health"
+    | "/card/$cardId"
+    | "/api/admin/settings"
+    | "/api/alerts/run"
+    | "/api/auth/$"
+    | "/api/native/alerts"
+    | "/api/native/apple-signin"
+    | "/api/native/exchange"
+    | "/api/native/keys"
+    | "/api/native/oauth"
+    | "/api/native/saved"
+    | "/api/native/scan"
+    | "/api/native/session"
+    | "/api/settings"
+    | "/api/settings/ebay/oauth/callback"
+    | "/api/settings/ebay/oauth/start";
   id:
-    | '__root__'
-    | '/'
-    | '/alerts'
-    | '/install'
-    | '/login'
-    | '/privacy'
-    | '/privacy-policy'
-    | '/saved'
-    | '/settings'
-    | '/api/health'
-    | '/card/$cardId'
-    | '/api/admin/settings'
-    | '/api/alerts/run'
-    | '/api/auth/$'
-    | '/api/native/alerts'
-    | '/api/native/apple-signin'
-    | '/api/native/exchange'
-    | '/api/native/keys'
-    | '/api/native/oauth'
-    | '/api/native/saved'
-    | '/api/native/scan'
-    | '/api/native/session'
-    | '/api/settings/'
-    | '/api/settings/ebay/oauth/callback'
-    | '/api/settings/ebay/oauth/start'
-  fileRoutesById: FileRoutesById
+    | "__root__"
+    | "/"
+    | "/alerts"
+    | "/install"
+    | "/login"
+    | "/privacy"
+    | "/privacy-policy"
+    | "/saved"
+    | "/settings"
+    | "/api/health"
+    | "/card/$cardId"
+    | "/api/admin/settings"
+    | "/api/alerts/run"
+    | "/api/auth/$"
+    | "/api/native/alerts"
+    | "/api/native/apple-signin"
+    | "/api/native/exchange"
+    | "/api/native/keys"
+    | "/api/native/oauth"
+    | "/api/native/saved"
+    | "/api/native/scan"
+    | "/api/native/session"
+    | "/api/settings/"
+    | "/api/settings/ebay/oauth/callback"
+    | "/api/settings/ebay/oauth/start";
+  fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  AlertsRoute: typeof AlertsRoute
-  InstallRoute: typeof InstallRoute
-  LoginRoute: typeof LoginRoute
-  PrivacyRoute: typeof PrivacyRoute
-  PrivacyPolicyRoute: typeof PrivacyPolicyRoute
-  SavedRoute: typeof SavedRoute
-  SettingsRoute: typeof SettingsRoute
-  ApiHealthRoute: typeof ApiHealthRoute
-  CardCardIdRoute: typeof CardCardIdRoute
-  ApiAdminSettingsRoute: typeof ApiAdminSettingsRoute
-  ApiAlertsRunRoute: typeof ApiAlertsRunRoute
-  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
-  ApiNativeAlertsRoute: typeof ApiNativeAlertsRoute
-  ApiNativeAppleSigninRoute: typeof ApiNativeAppleSigninRoute
-  ApiNativeExchangeRoute: typeof ApiNativeExchangeRoute
-  ApiNativeKeysRoute: typeof ApiNativeKeysRoute
-  ApiNativeOauthRoute: typeof ApiNativeOauthRoute
-  ApiNativeSavedRoute: typeof ApiNativeSavedRoute
-  ApiNativeScanRoute: typeof ApiNativeScanRoute
-  ApiNativeSessionRoute: typeof ApiNativeSessionRoute
-  ApiSettingsIndexRoute: typeof ApiSettingsIndexRoute
-  ApiSettingsEbayOauthCallbackRoute: typeof ApiSettingsEbayOauthCallbackRoute
-  ApiSettingsEbayOauthStartRoute: typeof ApiSettingsEbayOauthStartRoute
+  IndexRoute: typeof IndexRoute;
+  AlertsRoute: typeof AlertsRoute;
+  InstallRoute: typeof InstallRoute;
+  LoginRoute: typeof LoginRoute;
+  PrivacyRoute: typeof PrivacyRoute;
+  PrivacyPolicyRoute: typeof PrivacyPolicyRoute;
+  SavedRoute: typeof SavedRoute;
+  SettingsRoute: typeof SettingsRoute;
+  ApiHealthRoute: typeof ApiHealthRoute;
+  CardCardIdRoute: typeof CardCardIdRoute;
+  ApiAdminSettingsRoute: typeof ApiAdminSettingsRoute;
+  ApiAlertsRunRoute: typeof ApiAlertsRunRoute;
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
+  ApiNativeAlertsRoute: typeof ApiNativeAlertsRoute;
+  ApiNativeAppleSigninRoute: typeof ApiNativeAppleSigninRoute;
+  ApiNativeExchangeRoute: typeof ApiNativeExchangeRoute;
+  ApiNativeKeysRoute: typeof ApiNativeKeysRoute;
+  ApiNativeOauthRoute: typeof ApiNativeOauthRoute;
+  ApiNativeSavedRoute: typeof ApiNativeSavedRoute;
+  ApiNativeScanRoute: typeof ApiNativeScanRoute;
+  ApiNativeSessionRoute: typeof ApiNativeSessionRoute;
+  ApiSettingsIndexRoute: typeof ApiSettingsIndexRoute;
+  ApiSettingsEbayOauthCallbackRoute: typeof ApiSettingsEbayOauthCallbackRoute;
+  ApiSettingsEbayOauthStartRoute: typeof ApiSettingsEbayOauthStartRoute;
 }
 
-declare module '@tanstack/react-router' {
+declare module "@tanstack/react-router" {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/alerts': {
-      id: '/alerts'
-      path: '/alerts'
-      fullPath: '/alerts'
-      preLoaderRoute: typeof AlertsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/install': {
-      id: '/install'
-      path: '/install'
-      fullPath: '/install'
-      preLoaderRoute: typeof InstallRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/privacy': {
-      id: '/privacy'
-      path: '/privacy'
-      fullPath: '/privacy'
-      preLoaderRoute: typeof PrivacyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/privacy-policy': {
-      id: '/privacy-policy'
-      path: '/privacy-policy'
-      fullPath: '/privacy-policy'
-      preLoaderRoute: typeof PrivacyPolicyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/saved': {
-      id: '/saved'
-      path: '/saved'
-      fullPath: '/saved'
-      preLoaderRoute: typeof SavedRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/settings': {
-      id: '/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/health': {
-      id: '/api/health'
-      path: '/api/health'
-      fullPath: '/api/health'
-      preLoaderRoute: typeof ApiHealthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/card/$cardId': {
-      id: '/card/$cardId'
-      path: '/card/$cardId'
-      fullPath: '/card/$cardId'
-      preLoaderRoute: typeof CardCardIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/admin/settings': {
-      id: '/api/admin/settings'
-      path: '/api/admin/settings'
-      fullPath: '/api/admin/settings'
-      preLoaderRoute: typeof ApiAdminSettingsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/alerts/run': {
-      id: '/api/alerts/run'
-      path: '/api/alerts/run'
-      fullPath: '/api/alerts/run'
-      preLoaderRoute: typeof ApiAlertsRunRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/auth/$': {
-      id: '/api/auth/$'
-      path: '/api/auth/$'
-      fullPath: '/api/auth/$'
-      preLoaderRoute: typeof ApiAuthSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/native/alerts': {
-      id: '/api/native/alerts'
-      path: '/api/native/alerts'
-      fullPath: '/api/native/alerts'
-      preLoaderRoute: typeof ApiNativeAlertsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/native/apple-signin': {
-      id: '/api/native/apple-signin'
-      path: '/api/native/apple-signin'
-      fullPath: '/api/native/apple-signin'
-      preLoaderRoute: typeof ApiNativeAppleSigninRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/native/exchange': {
-      id: '/api/native/exchange'
-      path: '/api/native/exchange'
-      fullPath: '/api/native/exchange'
-      preLoaderRoute: typeof ApiNativeExchangeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/native/keys': {
-      id: '/api/native/keys'
-      path: '/api/native/keys'
-      fullPath: '/api/native/keys'
-      preLoaderRoute: typeof ApiNativeKeysRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/native/oauth': {
-      id: '/api/native/oauth'
-      path: '/api/native/oauth'
-      fullPath: '/api/native/oauth'
-      preLoaderRoute: typeof ApiNativeOauthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/native/saved': {
-      id: '/api/native/saved'
-      path: '/api/native/saved'
-      fullPath: '/api/native/saved'
-      preLoaderRoute: typeof ApiNativeSavedRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/native/scan': {
-      id: '/api/native/scan'
-      path: '/api/native/scan'
-      fullPath: '/api/native/scan'
-      preLoaderRoute: typeof ApiNativeScanRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/native/session': {
-      id: '/api/native/session'
-      path: '/api/native/session'
-      fullPath: '/api/native/session'
-      preLoaderRoute: typeof ApiNativeSessionRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/settings/': {
-      id: '/api/settings/'
-      path: '/api/settings'
-      fullPath: '/api/settings/'
-      preLoaderRoute: typeof ApiSettingsIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/settings/ebay/oauth/callback': {
-      id: '/api/settings/ebay/oauth/callback'
-      path: '/api/settings/ebay/oauth/callback'
-      fullPath: '/api/settings/ebay/oauth/callback'
-      preLoaderRoute: typeof ApiSettingsEbayOauthCallbackRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/settings/ebay/oauth/start': {
-      id: '/api/settings/ebay/oauth/start'
-      path: '/api/settings/ebay/oauth/start'
-      fullPath: '/api/settings/ebay/oauth/start'
-      preLoaderRoute: typeof ApiSettingsEbayOauthStartRouteImport
-      parentRoute: typeof rootRouteImport
-    }
+    "/": {
+      id: "/";
+      path: "/";
+      fullPath: "/";
+      preLoaderRoute: typeof IndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/alerts": {
+      id: "/alerts";
+      path: "/alerts";
+      fullPath: "/alerts";
+      preLoaderRoute: typeof AlertsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/install": {
+      id: "/install";
+      path: "/install";
+      fullPath: "/install";
+      preLoaderRoute: typeof InstallRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/login": {
+      id: "/login";
+      path: "/login";
+      fullPath: "/login";
+      preLoaderRoute: typeof LoginRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/privacy": {
+      id: "/privacy";
+      path: "/privacy";
+      fullPath: "/privacy";
+      preLoaderRoute: typeof PrivacyRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/privacy-policy": {
+      id: "/privacy-policy";
+      path: "/privacy-policy";
+      fullPath: "/privacy-policy";
+      preLoaderRoute: typeof PrivacyPolicyRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/saved": {
+      id: "/saved";
+      path: "/saved";
+      fullPath: "/saved";
+      preLoaderRoute: typeof SavedRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/settings": {
+      id: "/settings";
+      path: "/settings";
+      fullPath: "/settings";
+      preLoaderRoute: typeof SettingsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/health": {
+      id: "/api/health";
+      path: "/api/health";
+      fullPath: "/api/health";
+      preLoaderRoute: typeof ApiHealthRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/card/$cardId": {
+      id: "/card/$cardId";
+      path: "/card/$cardId";
+      fullPath: "/card/$cardId";
+      preLoaderRoute: typeof CardCardIdRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/admin/settings": {
+      id: "/api/admin/settings";
+      path: "/api/admin/settings";
+      fullPath: "/api/admin/settings";
+      preLoaderRoute: typeof ApiAdminSettingsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/alerts/run": {
+      id: "/api/alerts/run";
+      path: "/api/alerts/run";
+      fullPath: "/api/alerts/run";
+      preLoaderRoute: typeof ApiAlertsRunRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/auth/$": {
+      id: "/api/auth/$";
+      path: "/api/auth/$";
+      fullPath: "/api/auth/$";
+      preLoaderRoute: typeof ApiAuthSplatRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/native/alerts": {
+      id: "/api/native/alerts";
+      path: "/api/native/alerts";
+      fullPath: "/api/native/alerts";
+      preLoaderRoute: typeof ApiNativeAlertsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/native/apple-signin": {
+      id: "/api/native/apple-signin";
+      path: "/api/native/apple-signin";
+      fullPath: "/api/native/apple-signin";
+      preLoaderRoute: typeof ApiNativeAppleSigninRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/native/exchange": {
+      id: "/api/native/exchange";
+      path: "/api/native/exchange";
+      fullPath: "/api/native/exchange";
+      preLoaderRoute: typeof ApiNativeExchangeRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/native/keys": {
+      id: "/api/native/keys";
+      path: "/api/native/keys";
+      fullPath: "/api/native/keys";
+      preLoaderRoute: typeof ApiNativeKeysRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/native/oauth": {
+      id: "/api/native/oauth";
+      path: "/api/native/oauth";
+      fullPath: "/api/native/oauth";
+      preLoaderRoute: typeof ApiNativeOauthRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/native/saved": {
+      id: "/api/native/saved";
+      path: "/api/native/saved";
+      fullPath: "/api/native/saved";
+      preLoaderRoute: typeof ApiNativeSavedRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/native/scan": {
+      id: "/api/native/scan";
+      path: "/api/native/scan";
+      fullPath: "/api/native/scan";
+      preLoaderRoute: typeof ApiNativeScanRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/native/session": {
+      id: "/api/native/session";
+      path: "/api/native/session";
+      fullPath: "/api/native/session";
+      preLoaderRoute: typeof ApiNativeSessionRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/settings/": {
+      id: "/api/settings/";
+      path: "/api/settings";
+      fullPath: "/api/settings/";
+      preLoaderRoute: typeof ApiSettingsIndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/settings/ebay/oauth/callback": {
+      id: "/api/settings/ebay/oauth/callback";
+      path: "/api/settings/ebay/oauth/callback";
+      fullPath: "/api/settings/ebay/oauth/callback";
+      preLoaderRoute: typeof ApiSettingsEbayOauthCallbackRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/api/settings/ebay/oauth/start": {
+      id: "/api/settings/ebay/oauth/start";
+      path: "/api/settings/ebay/oauth/start";
+      fullPath: "/api/settings/ebay/oauth/start";
+      preLoaderRoute: typeof ApiSettingsEbayOauthStartRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
   }
 }
 
@@ -542,16 +540,16 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSettingsIndexRoute: ApiSettingsIndexRoute,
   ApiSettingsEbayOauthCallbackRoute: ApiSettingsEbayOauthCallbackRoute,
   ApiSettingsEbayOauthStartRoute: ApiSettingsEbayOauthStartRoute,
-}
+};
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
-  ._addFileTypes<FileRouteTypes>()
+  ._addFileTypes<FileRouteTypes>();
 
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
+import type { getRouter } from "./router.tsx";
+import type { createStart } from "@tanstack/react-start";
+declare module "@tanstack/react-start" {
   interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
+    ssr: true;
+    router: Awaited<ReturnType<typeof getRouter>>;
   }
 }

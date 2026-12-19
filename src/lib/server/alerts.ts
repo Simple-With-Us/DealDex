@@ -1,7 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { ScanSource } from "@/lib/marketplaces/types";
 import type { Verdict } from "@/lib/tcg/types";
-import { ALERT_CHANNELS, DEFAULT_AUTO_BUY, type AlertChannel, type AlertHit, type AlertRule, type AutoBuyConfig } from "@/lib/alerts/types";
+import {
+  ALERT_CHANNELS,
+  DEFAULT_AUTO_BUY,
+  type AlertChannel,
+  type AlertHit,
+  type AlertRule,
+  type AutoBuyConfig,
+} from "@/lib/alerts/types";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
   deleteAlertRule,
@@ -178,16 +185,26 @@ export const dispatchRemoteAlerts = createServerFn({ method: "POST" })
 
 function cleanAutoBuyInput(value: unknown): AutoBuyConfig {
   const raw = (value ?? {}) as Partial<AutoBuyConfig>;
-  const tz = typeof raw.buyerTimezone === "string" && raw.buyerTimezone.trim()
-    ? raw.buyerTimezone.trim().slice(0, 80)
-    : undefined;
+  const tz =
+    typeof raw.buyerTimezone === "string" && raw.buyerTimezone.trim()
+      ? raw.buyerTimezone.trim().slice(0, 80)
+      : undefined;
   return {
     enabled: Boolean(raw.enabled),
     dryRun: raw.dryRun !== false,
-    maxPriceCents: Math.max(0, Math.round(Number(raw.maxPriceCents ?? DEFAULT_AUTO_BUY.maxPriceCents))),
+    maxPriceCents: Math.max(
+      0,
+      Math.round(Number(raw.maxPriceCents ?? DEFAULT_AUTO_BUY.maxPriceCents)),
+    ),
     minSpread: Math.max(0, Math.min(1, Number(raw.minSpread ?? DEFAULT_AUTO_BUY.minSpread))),
-    maxMonthlyCents: Math.max(0, Math.round(Number(raw.maxMonthlyCents ?? DEFAULT_AUTO_BUY.maxMonthlyCents))),
-    maxDailyCents: Math.max(0, Math.round(Number(raw.maxDailyCents ?? DEFAULT_AUTO_BUY.maxDailyCents))),
+    maxMonthlyCents: Math.max(
+      0,
+      Math.round(Number(raw.maxMonthlyCents ?? DEFAULT_AUTO_BUY.maxMonthlyCents)),
+    ),
+    maxDailyCents: Math.max(
+      0,
+      Math.round(Number(raw.maxDailyCents ?? DEFAULT_AUTO_BUY.maxDailyCents)),
+    ),
     coolHours: Math.max(0, Math.round(Number(raw.coolHours ?? DEFAULT_AUTO_BUY.coolHours))),
     marketplace: "ebay",
     ...(tz ? { buyerTimezone: tz } : {}),
@@ -200,8 +217,9 @@ export function normalizeAlertRule(raw: unknown): AlertRule {
     ? v.marketplaces.filter((m): m is ScanSource => m === "ebay" || m === "mercari")
     : ["ebay", "mercari"];
   const verdicts: Verdict[] = Array.isArray(v.verdicts)
-    ? v.verdicts.filter((x): x is Verdict =>
-        x === "steal" || x === "good" || x === "fair" || x === "high" || x === "avoid",
+    ? v.verdicts.filter(
+        (x): x is Verdict =>
+          x === "steal" || x === "good" || x === "fair" || x === "high" || x === "avoid",
       )
     : ["steal", "good"];
   return {

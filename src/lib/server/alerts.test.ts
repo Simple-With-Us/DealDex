@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  alertRuleClientToRow,
-  alertRuleRowToClient,
-  normalizeAlertRule,
-} from "./alerts";
+import { alertRuleClientToRow, alertRuleRowToClient, normalizeAlertRule } from "./alerts";
 
 describe("alert rule normalization and round-trip", () => {
   it("strips unsupported email/sms flags when converting to DB row", () => {

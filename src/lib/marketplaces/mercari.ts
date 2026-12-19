@@ -87,8 +87,10 @@ function collectMercariItemsFromJson(
   }
   if (typeof node !== "object") return;
   const obj = node as Record<string, unknown>;
-  const rawId = typeof obj.id === "string" ? obj.id : typeof obj.itemId === "string" ? obj.itemId : "";
-  const rawName = typeof obj.name === "string" ? obj.name : typeof obj.title === "string" ? obj.title : "";
+  const rawId =
+    typeof obj.id === "string" ? obj.id : typeof obj.itemId === "string" ? obj.itemId : "";
+  const rawName =
+    typeof obj.name === "string" ? obj.name : typeof obj.title === "string" ? obj.title : "";
   if (/^m\d{8,}$/.test(rawId) && rawName.trim() && !seen.has(rawId)) {
     const title = decodeHtml(rawName).trim();
     if (!SKIP_LISTING.test(title) && titleMatchesQuery(title, query)) {
@@ -155,7 +157,9 @@ export function parseMercariHtml(html: string, query = ""): LiveListing[] {
 
   // 2. Fallback: parse /us/item/m... anchor blocks directly
   if (out.length < MERCARI_SCAN_CAP) {
-    for (const m of html.matchAll(/<a[^>]+href="(?:https:\/\/www\.mercari\.com)?\/us\/item\/(m\d+)\/?[^"]*"[^>]*>([\s\S]{0,1200}?)<\/a>/gi)) {
+    for (const m of html.matchAll(
+      /<a[^>]+href="(?:https:\/\/www\.mercari\.com)?\/us\/item\/(m\d+)\/?[^"]*"[^>]*>([\s\S]{0,1200}?)<\/a>/gi,
+    )) {
       const id = m[1]!;
       if (seen.has(id)) continue;
       const inner = m[2] ?? "";
