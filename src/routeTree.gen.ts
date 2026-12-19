@@ -22,10 +22,12 @@ import { Route as CardCardIdRouteImport } from './routes/card.$cardId'
 import { Route as ApiAdminSettingsRouteImport } from './routes/api/admin/settings'
 import { Route as ApiAlertsRunRouteImport } from './routes/api/alerts/run'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiNativeAlertsRouteImport } from './routes/api/native/alerts'
 import { Route as ApiNativeAppleSigninRouteImport } from './routes/api/native/apple-signin'
 import { Route as ApiNativeExchangeRouteImport } from './routes/api/native/exchange'
 import { Route as ApiNativeKeysRouteImport } from './routes/api/native/keys'
 import { Route as ApiNativeOauthRouteImport } from './routes/api/native/oauth'
+import { Route as ApiNativeSavedRouteImport } from './routes/api/native/saved'
 import { Route as ApiNativeScanRouteImport } from './routes/api/native/scan'
 import { Route as ApiNativeSessionRouteImport } from './routes/api/native/session'
 import { Route as ApiSettingsIndexRouteImport } from './routes/api/settings/index'
@@ -97,6 +99,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiNativeAlertsRoute = ApiNativeAlertsRouteImport.update({
+  id: '/api/native/alerts',
+  path: '/api/native/alerts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiNativeAppleSigninRoute = ApiNativeAppleSigninRouteImport.update({
   id: '/api/native/apple-signin',
   path: '/api/native/apple-signin',
@@ -115,6 +122,11 @@ const ApiNativeKeysRoute = ApiNativeKeysRouteImport.update({
 const ApiNativeOauthRoute = ApiNativeOauthRouteImport.update({
   id: '/api/native/oauth',
   path: '/api/native/oauth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNativeSavedRoute = ApiNativeSavedRouteImport.update({
+  id: '/api/native/saved',
+  path: '/api/native/saved',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiNativeScanRoute = ApiNativeScanRouteImport.update({
@@ -159,10 +171,12 @@ export interface FileRoutesByFullPath {
   '/api/admin/settings': typeof ApiAdminSettingsRoute
   '/api/alerts/run': typeof ApiAlertsRunRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/native/alerts': typeof ApiNativeAlertsRoute
   '/api/native/apple-signin': typeof ApiNativeAppleSigninRoute
   '/api/native/exchange': typeof ApiNativeExchangeRoute
   '/api/native/keys': typeof ApiNativeKeysRoute
   '/api/native/oauth': typeof ApiNativeOauthRoute
+  '/api/native/saved': typeof ApiNativeSavedRoute
   '/api/native/scan': typeof ApiNativeScanRoute
   '/api/native/session': typeof ApiNativeSessionRoute
   '/api/settings/': typeof ApiSettingsIndexRoute
@@ -183,10 +197,12 @@ export interface FileRoutesByTo {
   '/api/admin/settings': typeof ApiAdminSettingsRoute
   '/api/alerts/run': typeof ApiAlertsRunRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/native/alerts': typeof ApiNativeAlertsRoute
   '/api/native/apple-signin': typeof ApiNativeAppleSigninRoute
   '/api/native/exchange': typeof ApiNativeExchangeRoute
   '/api/native/keys': typeof ApiNativeKeysRoute
   '/api/native/oauth': typeof ApiNativeOauthRoute
+  '/api/native/saved': typeof ApiNativeSavedRoute
   '/api/native/scan': typeof ApiNativeScanRoute
   '/api/native/session': typeof ApiNativeSessionRoute
   '/api/settings': typeof ApiSettingsIndexRoute
@@ -208,10 +224,12 @@ export interface FileRoutesById {
   '/api/admin/settings': typeof ApiAdminSettingsRoute
   '/api/alerts/run': typeof ApiAlertsRunRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/native/alerts': typeof ApiNativeAlertsRoute
   '/api/native/apple-signin': typeof ApiNativeAppleSigninRoute
   '/api/native/exchange': typeof ApiNativeExchangeRoute
   '/api/native/keys': typeof ApiNativeKeysRoute
   '/api/native/oauth': typeof ApiNativeOauthRoute
+  '/api/native/saved': typeof ApiNativeSavedRoute
   '/api/native/scan': typeof ApiNativeScanRoute
   '/api/native/session': typeof ApiNativeSessionRoute
   '/api/settings/': typeof ApiSettingsIndexRoute
@@ -234,10 +252,12 @@ export interface FileRouteTypes {
     | '/api/admin/settings'
     | '/api/alerts/run'
     | '/api/auth/$'
+    | '/api/native/alerts'
     | '/api/native/apple-signin'
     | '/api/native/exchange'
     | '/api/native/keys'
     | '/api/native/oauth'
+    | '/api/native/saved'
     | '/api/native/scan'
     | '/api/native/session'
     | '/api/settings/'
@@ -258,10 +278,12 @@ export interface FileRouteTypes {
     | '/api/admin/settings'
     | '/api/alerts/run'
     | '/api/auth/$'
+    | '/api/native/alerts'
     | '/api/native/apple-signin'
     | '/api/native/exchange'
     | '/api/native/keys'
     | '/api/native/oauth'
+    | '/api/native/saved'
     | '/api/native/scan'
     | '/api/native/session'
     | '/api/settings'
@@ -282,10 +304,12 @@ export interface FileRouteTypes {
     | '/api/admin/settings'
     | '/api/alerts/run'
     | '/api/auth/$'
+    | '/api/native/alerts'
     | '/api/native/apple-signin'
     | '/api/native/exchange'
     | '/api/native/keys'
     | '/api/native/oauth'
+    | '/api/native/saved'
     | '/api/native/scan'
     | '/api/native/session'
     | '/api/settings/'
@@ -307,10 +331,12 @@ export interface RootRouteChildren {
   ApiAdminSettingsRoute: typeof ApiAdminSettingsRoute
   ApiAlertsRunRoute: typeof ApiAlertsRunRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiNativeAlertsRoute: typeof ApiNativeAlertsRoute
   ApiNativeAppleSigninRoute: typeof ApiNativeAppleSigninRoute
   ApiNativeExchangeRoute: typeof ApiNativeExchangeRoute
   ApiNativeKeysRoute: typeof ApiNativeKeysRoute
   ApiNativeOauthRoute: typeof ApiNativeOauthRoute
+  ApiNativeSavedRoute: typeof ApiNativeSavedRoute
   ApiNativeScanRoute: typeof ApiNativeScanRoute
   ApiNativeSessionRoute: typeof ApiNativeSessionRoute
   ApiSettingsIndexRoute: typeof ApiSettingsIndexRoute
@@ -411,6 +437,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/native/alerts': {
+      id: '/api/native/alerts'
+      path: '/api/native/alerts'
+      fullPath: '/api/native/alerts'
+      preLoaderRoute: typeof ApiNativeAlertsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/native/apple-signin': {
       id: '/api/native/apple-signin'
       path: '/api/native/apple-signin'
@@ -437,6 +470,13 @@ declare module '@tanstack/react-router' {
       path: '/api/native/oauth'
       fullPath: '/api/native/oauth'
       preLoaderRoute: typeof ApiNativeOauthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/native/saved': {
+      id: '/api/native/saved'
+      path: '/api/native/saved'
+      fullPath: '/api/native/saved'
+      preLoaderRoute: typeof ApiNativeSavedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/native/scan': {
@@ -491,10 +531,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminSettingsRoute: ApiAdminSettingsRoute,
   ApiAlertsRunRoute: ApiAlertsRunRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiNativeAlertsRoute: ApiNativeAlertsRoute,
   ApiNativeAppleSigninRoute: ApiNativeAppleSigninRoute,
   ApiNativeExchangeRoute: ApiNativeExchangeRoute,
   ApiNativeKeysRoute: ApiNativeKeysRoute,
   ApiNativeOauthRoute: ApiNativeOauthRoute,
+  ApiNativeSavedRoute: ApiNativeSavedRoute,
   ApiNativeScanRoute: ApiNativeScanRoute,
   ApiNativeSessionRoute: ApiNativeSessionRoute,
   ApiSettingsIndexRoute: ApiSettingsIndexRoute,

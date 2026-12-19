@@ -1,5 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
-import { ALERT_CHANNELS, type AlertChannel, type AlertHit } from "@/lib/alerts/types";
+import type { ScanSource } from "@/lib/marketplaces/types";
+import type { Verdict } from "@/lib/tcg/types";
+import { ALERT_CHANNELS, DEFAULT_AUTO_BUY, type AlertChannel, type AlertHit, type AlertRule, type AutoBuyConfig } from "@/lib/alerts/types";
+import { authMiddleware } from "@/lib/auth/middleware";
+import {
+  deleteAlertRule,
+  loadUserAlertRules,
+  upsertAlertRule,
+  type AlertRuleRow,
+} from "./alert-rules-store";
 import { RateLimitedError, rateLimit, serverFnClientKey } from "./rate-limit";
 
 type RemoteRule = {
@@ -165,4 +174,128 @@ export const dispatchRemoteAlerts = createServerFn({ method: "POST" })
     }
 
     return { sent };
+  });
+
+function cleanAutoBuyInput(value: unknown): AutoBuyConfig {
+  const raw = (value ?? {}) as Partial<AutoBuyConfig>;
+  const tz = typeof raw.buyerTimezone === "string" && raw.buyerTimezone.trim()
+    ? raw.buyerTimezone.trim().slice(0, 80)
+    : undefined;
+  return {
+    enabled: Boolean(raw.enabled),
+    dryRun: raw.dryRun !== false,
+    maxPriceCents: Math.max(0, Math.round(Number(raw.maxPriceCents ?? DEFAULT_AUTO_BUY.maxPriceCents))),
+    minSpread: Math.max(0, Math.min(1, Number(raw.minSpread ?? DEFAULT_AUTO_BUY.minSpread))),
+    maxMonthlyCents: Math.max(0, Math.round(Number(raw.maxMonthlyCents ?? DEFAULT_AUTO_BUY.maxMonthlyCents))),
+    maxDailyCents: Math.max(0, Math.round(Number(raw.maxDailyCents ?? DEFAULT_AUTO_BUY.maxDailyCents))),
+    coolHours: Math.max(0, Math.round(Number(raw.coolHours ?? DEFAULT_AUTO_BUY.coolHours))),
+    marketplace: "ebay",
+    ...(tz ? { buyerTimezone: tz } : {}),
+  };
+}
+
+export function normalizeAlertRule(raw: unknown): AlertRule {
+  const v = (raw ?? {}) as Record<string, unknown>;
+  const marketplaces: ScanSource[] = Array.isArray(v.marketplaces)
+    ? v.marketplaces.filter((m): m is ScanSource => m === "ebay" || m === "mercari")
+    : ["ebay", "mercari"];
+  const verdicts: Verdict[] = Array.isArray(v.verdicts)
+    ? v.verdicts.filter((x): x is Verdict =>
+        x === "steal" || x === "good" || x === "fair" || x === "high" || x === "avoid",
+      )
+    : ["steal", "good"];
+  return {
+    id: str(v.id, 80) || crypto.randomUUID(),
+    enabled: v.enabled !== false,
+    name: str(v.name, 120) || "Alert",
+    keyword: str(v.keyword, 200),
+    marketplaces: marketplaces.length ? marketplaces : ["ebay", "mercari"],
+    verdicts: verdicts.length ? verdicts : ["steal", "good"],
+    minSpread: num(v.minSpread),
+    maxPrice: num(v.maxPrice),
+    condition: v.condition === "raw" || v.condition === "graded" ? v.condition : "any",
+    channels: cleanChannels(v.channels),
+    email: str(v.email, 200),
+    phone: str(v.phone, 40),
+    pushoverUser: str(v.pushoverUser, 80),
+    pushoverToken: str(v.pushoverToken, 80),
+    autoBuy: cleanAutoBuyInput(v.autoBuy),
+  };
+}
+
+export function alertRuleRowToClient(row: AlertRuleRow): AlertRule {
+  const marketplaces: ScanSource[] = (row.marketplaces ?? []).filter(
+    (m): m is ScanSource => m === "ebay" || m === "mercari",
+  );
+  const verdicts: Verdict[] = (row.verdicts ?? []).filter(
+    (x): x is Verdict =>
+      x === "steal" || x === "good" || x === "fair" || x === "high" || x === "avoid",
+  );
+  return {
+    id: row.id,
+    enabled: Boolean(row.enabled),
+    name: row.name,
+    keyword: row.keyword,
+    marketplaces: marketplaces.length ? marketplaces : ["ebay", "mercari"],
+    verdicts: verdicts.length ? verdicts : ["steal", "good"],
+    minSpread: row.min_spread == null ? null : Number(row.min_spread),
+    maxPrice: row.max_price == null ? null : Number(row.max_price),
+    condition: row.condition === "raw" || row.condition === "graded" ? row.condition : "any",
+    channels: cleanChannels(row.channels),
+    email: row.email ?? "",
+    phone: row.phone ?? "",
+    pushoverUser: row.pushover_user ?? "",
+    pushoverToken: row.pushover_token ?? "",
+    autoBuy: cleanAutoBuyInput(row.auto_buy),
+  };
+}
+
+export function alertRuleClientToRow(userId: string, rule: AlertRule): AlertRuleRow {
+  return {
+    user_id: userId,
+    id: rule.id,
+    enabled: rule.enabled,
+    name: rule.name,
+    keyword: rule.keyword,
+    marketplaces: rule.marketplaces,
+    verdicts: rule.verdicts,
+    min_spread: rule.minSpread,
+    max_price: rule.maxPrice,
+    condition: rule.condition,
+    channels: {
+      native: Boolean(rule.channels.native),
+      email: false,
+      sms: false,
+      pushover: Boolean(rule.channels.pushover),
+    },
+    email: rule.email,
+    phone: rule.phone,
+    pushover_user: rule.pushoverUser,
+    pushover_token: rule.pushoverToken,
+    auto_buy: rule.autoBuy as unknown as Record<string, unknown>,
+  };
+}
+
+export const listUserAlertRules = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<AlertRule[]> => {
+    const rows = await loadUserAlertRules(context.userId);
+    return rows.map(alertRuleRowToClient);
+  });
+
+export const syncUserAlertRule = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { rule: AlertRule }) => ({ rule: normalizeAlertRule(input?.rule) }))
+  .handler(async ({ context, data }) => {
+    await upsertAlertRule(alertRuleClientToRow(context.userId, data.rule));
+    return { ok: true as const, id: data.rule.id };
+  });
+
+export const removeUserAlertRule = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: string }) => ({ id: str(input?.id, 80) }))
+  .handler(async ({ context, data }) => {
+    if (!data.id) return { ok: false as const };
+    await deleteAlertRule(context.userId, data.id);
+    return { ok: true as const };
   });

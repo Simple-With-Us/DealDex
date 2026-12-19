@@ -60,9 +60,96 @@ export interface Sql {
  */
 const globalRef = globalThis as typeof globalThis & {
   __pgSqlPromise__?: Promise<Sql>;
+  __neonMigratePromise__?: Promise<void>;
   __pgliteInstance__?: Promise<import("@electric-sql/pglite").PGlite>;
   __pgliteMigrateChain__?: Promise<void>;
 };
+
+const NEON_MIGRATE_LOCK_ID = 748291043;
+
+/**
+ * Load all SQL migration files from `migrations/`. Uses Vite's `import.meta.glob`
+ * when bundled (no runtime fs needed on Vercel) and falls back to `node:fs` in
+ * Node.js tests/CLI.
+ */
+async function loadMigrationFiles(): Promise<Array<[name: string, text: string]>> {
+  let migrations: Record<string, string> = {};
+  if (typeof (import.meta as { glob?: unknown }).glob === "function") {
+    migrations = (
+      import.meta as unknown as {
+        glob: (
+          pattern: string,
+          options?: Record<string, unknown>,
+        ) => Record<string, string>;
+      }
+    ).glob("/migrations/*.sql", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+  } else {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const { resolve, join } = await import("node:path");
+    const migrationsDir = resolve(process.cwd(), "migrations");
+    try {
+      const files = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"));
+      for (const file of files) {
+        migrations[`/migrations/${file}`] = readFileSync(join(migrationsDir, file), "utf-8");
+      }
+    } catch {
+      // Ignored if migrations dir does not exist in working directory.
+    }
+  }
+  return Object.entries(migrations)
+    .map(([path, text]): [string, string] => [path.split("/").pop() as string, text])
+    .sort(([a], [b]) => a.localeCompare(b));
+}
+
+async function applyNeonMigrations(pool: import("pg").Pool): Promise<void> {
+  globalRef.__neonMigratePromise__ ??= (async () => {
+    const files = await loadMigrationFiles();
+    if (!files.length) return;
+    const client = await pool.connect();
+    let locked = false;
+    try {
+      await client.query("select pg_advisory_lock($1)", [NEON_MIGRATE_LOCK_ID]);
+      locked = true;
+      await client.query(
+        "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())",
+      );
+      const doneRows = await client.query<{ name: string }>("select name from _migrations");
+      const done = new Set(doneRows.rows.map((r) => r.name));
+      for (const [name, text] of files) {
+        if (done.has(name)) continue;
+        try {
+          await client.query("begin");
+          await client.query(text);
+          await client.query("insert into _migrations (name) values ($1)", [name]);
+          await client.query("commit");
+          console.log(`[db] applied Neon migration ${name}`);
+        } catch (err) {
+          try {
+            await client.query("rollback");
+          } catch {
+            // Preserve the original migration error if rollback fails.
+          }
+          throw err;
+        }
+      }
+    } finally {
+      if (locked) {
+        await client
+          .query("select pg_advisory_unlock($1)", [NEON_MIGRATE_LOCK_ID])
+          .catch(() => undefined);
+      }
+      client.release();
+    }
+  })().catch((err) => {
+    globalRef.__neonMigratePromise__ = undefined;
+    throw err;
+  });
+  return globalRef.__neonMigratePromise__;
+}
 
 /**
  * Result-type parity: Postgres sends every value as text plus a type OID — the
@@ -108,6 +195,7 @@ function createNeonSql(): Promise<Sql> {
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
     const pool = new Pool({ connectionString: getDatabaseUrl() });
+    await applyNeonMigrations(pool);
     return toSql(async <T>(text: string, params: unknown[]) => {
       const res = await pool.query(text, params);
       return res.rows as T[];
@@ -149,42 +237,12 @@ async function createPgliteSql(): Promise<Sql> {
   // reload after adding a migration file applies it live — with passes
   // serialized on a global chain so concurrent callers never double-apply.
   const migrate = async (): Promise<void> => {
-    let migrations: Record<string, string> = {};
-    if (typeof (import.meta as { glob?: unknown }).glob === "function") {
-      migrations = (
-        import.meta as unknown as {
-          glob: (
-            pattern: string,
-            options?: Record<string, unknown>,
-          ) => Record<string, string>;
-        }
-      ).glob("/migrations/*.sql", {
-        query: "?raw",
-        import: "default",
-        eager: true,
-      });
-    } else {
-      // Node.js test / CLI environment fallback: read migrations from disk.
-      const { readdirSync, readFileSync } = await import("node:fs");
-      const { resolve, join } = await import("node:path");
-      const migrationsDir = resolve(process.cwd(), "migrations");
-      try {
-        const files = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"));
-        for (const file of files) {
-          migrations[`/migrations/${file}`] = readFileSync(join(migrationsDir, file), "utf-8");
-        }
-      } catch {
-        // Ignored if migrations dir does not exist in working directory.
-      }
-    }
+    const files = await loadMigrationFiles();
     const doneRows = await pg.query<{ name: string }>(
       "select name from _migrations",
     );
     const done = new Set(doneRows.rows.map((r) => r.name));
-    for (const [path, text] of Object.entries(migrations).sort(([a], [b]) =>
-      a.localeCompare(b),
-    )) {
-      const name = path.split("/").pop() as string;
+    for (const [name, text] of files) {
       if (done.has(name)) continue;
       // Apply + record atomically (parity with scripts/migrate.mjs) so a failed
       // statement can't leave a file half-applied but untracked.
@@ -264,7 +322,6 @@ export async function getPglite(): Promise<import("@electric-sql/pglite").PGlite
  */
 export async function ensureDbReady(): Promise<void> {
   await ensureSettingsLoaded();
-  if (getDbSource() !== "pglite") return;
   return getSql().then(() => undefined);
 }
 

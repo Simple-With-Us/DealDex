@@ -3,6 +3,12 @@ import Foundation
 enum Market {
     private static let jina = "https://r.jina.ai/"
     private static let tcg = "https://api.tcgdex.net/v2/en"
+    private static let mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+    struct ScanOutcome {
+        var rows: [ScoredListing]
+        var notes: [String]
+    }
 
     private static let http: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -14,34 +20,65 @@ enum Market {
 
     /// Scan eBay and Mercari.
     ///
-    /// ON-DEVICE FIRST, deliberately. `/privacy` says "the apps scan
+    /// ON-DEVICE FIRST, deliberately.  `/privacy` says "the apps scan
     /// marketplaces from the device" and "they do not send those keys to DealDex
-    /// servers" — but this used to call the website FIRST and POST all three
-    /// paid desk keys with every scan, so the published privacy policy described
-    /// something the app did not do.
-    ///
-    /// The website is now a fallback for when the phone cannot reach the
-    /// marketplaces itself, and it is never given a key. Paid desks
-    /// (`PaidDesks.blend`) only ever run here, against `DeskStore.keys`.
+    /// servers".  On-device tries a direct mobile fetch from the phone's own IP
+    /// first (avoiding datacenter blocks on Jina), then falls back to Jina, and
+    /// finally falls back per-source to `/api/native/scan` (never sending keys).
     static func scan(
         _ query: String,
         keys: DeskKeys = DeskKeys(),
         origin: String = DeskStore.defaultOrigin,
         sources: [String] = ["ebay", "mercari"]
-    ) async throws -> [ScoredListing] {
+    ) async throws -> ScanOutcome {
         let site = NativeAuth.normalized(origin)
         let src = sources.isEmpty ? ["ebay", "mercari"] : sources
+        var rows: [ScoredListing] = []
+        var notes: [String] = []
         do {
-            let rows = try await scanOnDevice(query, keys: keys, sources: src)
-            if !rows.isEmpty { return rows }
+            rows = try await scanOnDevice(query, keys: keys, sources: src)
         } catch {
-            // Phone could not reach eBay/Mercari. Fall back to the website's
-            // free-desk book rather than showing nothing.
+            // Phone could not reach eBay/Mercari. Fall back to the website.
         }
-        return try await scanViaSite(site, query, sources: src)
+
+        // Per-source fallback: if either requested marketplace returned 0 rows
+        // on the device, ask the website ONLY for the missing source(s).
+        let present = Set(rows.map(\.listing.marketplace))
+        let missing = src.filter { !present.contains($0) }
+        if !missing.isEmpty {
+            do {
+                let fallback = try await scanViaSite(site, query, sources: missing)
+                let seen = Set(rows.map(\.id))
+                var extra = fallback.rows.filter { !seen.contains($0.id) }
+                if keys.any {
+                    var extraCache: [String: Double?] = [:]
+                    for i in extra.indices {
+                        guard let card = extra[i].card, extra[i].listing.price != nil else { continue }
+                        if extraCache[card.id] == nil {
+                            extraCache[card.id] = await PaidDesks.blend(card: card, keys: keys)
+                        }
+                        if let blend = extraCache[card.id] ?? nil {
+                            extra[i].appraisal = Appraise.appraise(
+                                card: card,
+                                listing: extra[i].listing,
+                                grade: extra[i].grade,
+                                extra: blend
+                            )
+                        }
+                    }
+                }
+                rows.append(contentsOf: extra)
+                notes.append(contentsOf: fallback.notes)
+            } catch {
+                if rows.isEmpty { throw error }
+                notes.append("Could not reach the backup scan service for \(missing.joined(separator: " and ")).")
+            }
+        }
+        rows.sort { ($0.appraisal?.spread ?? -99) > ($1.appraisal?.spread ?? -99) }
+        return ScanOutcome(rows: rows, notes: notes)
     }
 
-    private static func scanViaSite(_ origin: String, _ query: String, sources: [String]) async throws -> [ScoredListing] {
+    private static func scanViaSite(_ origin: String, _ query: String, sources: [String]) async throws -> ScanOutcome {
         guard let url = URL(string: "\(origin)/api/native/scan") else {
             throw NSError(domain: "DealDex", code: 0, userInfo: [NSLocalizedDescriptionKey: "Website origin is not a valid URL."])
         }
@@ -61,8 +98,9 @@ enum Market {
         if code >= 400 {
             throw NSError(domain: "DealDex", code: code, userInfo: [NSLocalizedDescriptionKey: json["error"] as? String ?? "Scan failed"])
         }
-        let rows = json["rows"] as? [[String: Any]] ?? []
-        return rows.compactMap(parseNativeRow)
+        let rows = (json["rows"] as? [[String: Any]] ?? []).compactMap(parseNativeRow)
+        let notes = json["notes"] as? [String] ?? []
+        return ScanOutcome(rows: rows, notes: notes)
     }
 
     private static func parseNativeRow(_ obj: [String: Any]) -> ScoredListing? {
@@ -119,17 +157,32 @@ enum Market {
         let mercQ = Appraise.tokens(q).isEmpty ? "pokemon card" : "\(q) pokemon card"
         let wantEbay = sources.contains("ebay")
         let wantMerc = sources.contains("mercari")
-        let ebayMd: String
+
+        var ebayListings: [LiveListing] = []
         if wantEbay {
-            do { ebayMd = try await get("\(jina)https://www.ebay.com/sch/183454/i.html?_nkw=\(enc(ebayQ))&LH_BIN=1&_ipg=60&_udlo=3&_sop=10") } catch { ebayMd = "" }
-        } else { ebayMd = "" }
-        let mercMd: String
+            let ebayUrl = "https://www.ebay.com/sch/183454/i.html?_nkw=\(enc(ebayQ))&LH_BIN=1&_ipg=60&_udlo=3&_sop=10"
+            if let html = try? await get(ebayUrl, accept: "text/html,application/xhtml+xml", userAgent: mobileUA) {
+                ebayListings = parseEbayHtml(html, q)
+            }
+            if ebayListings.isEmpty, let ebayMd = try? await get("\(jina)\(ebayUrl)") {
+                ebayListings = parseEbay(ebayMd, q)
+            }
+        }
+
+        var mercListings: [LiveListing] = []
         if wantMerc {
-            do { mercMd = try await get("\(jina)https://www.mercari.com/search/?keyword=\(enc(mercQ))") } catch { mercMd = "" }
-        } else { mercMd = "" }
-        let listings = (wantEbay ? parseEbay(ebayMd, q) : []) + (wantMerc ? parseMercari(mercMd, q) : [])
-        if listings.isEmpty && ebayMd.isEmpty && mercMd.isEmpty {
-            throw NSError(domain: "DealDex", code: 0, userInfo: [NSLocalizedDescriptionKey: "Could not reach eBay or Mercari.  Try again in a minute."])
+            let mercUrl = "https://www.mercari.com/search/?keyword=\(enc(mercQ))"
+            if let html = try? await get(mercUrl, accept: "text/html,application/xhtml+xml", userAgent: mobileUA) {
+                mercListings = parseMercariHtml(html, q)
+            }
+            if mercListings.isEmpty, let mercMd = try? await get("\(jina)\(mercUrl)") {
+                mercListings = parseMercari(mercMd, q)
+            }
+        }
+
+        let listings = ebayListings + mercListings
+        if listings.isEmpty {
+            return []
         }
         var cache: [String: [TcgCard]] = [:]
         var extraCache: [String: Double?] = [:]
@@ -208,11 +261,14 @@ enum Market {
         )
     }
 
-    private static func get(_ url: String, accept: String = "text/plain") async throws -> String {
-        var req = URLRequest(url: URL(string: url)!)
-        req.setValue("DealDex/1.0 (ios)", forHTTPHeaderField: "User-Agent")
+    private static func get(_ url: String, accept: String = "text/plain", userAgent: String = "DealDex/1.0 (ios)") async throws -> String {
+        guard let parsed = URL(string: url) else { return "" }
+        var req = URLRequest(url: parsed)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         req.setValue(accept, forHTTPHeaderField: "Accept")
-        let (data, _) = try await http.data(for: req)
+        let (data, res) = try await http.data(for: req)
+        let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        guard code >= 200 && code < 300 else { return "" }
         return String(data: data, encoding: .utf8) ?? ""
     }
 
@@ -290,6 +346,67 @@ enum Market {
                 ?? "https://u-mercari-images.mercdn.net/photos/\(id)_1.jpg"
             out.append(LiveListing(id: id, marketplace: "mercari", title: title, url: "https://www.mercari.com/us/item/\(id)/", price: firstPrice(text), shipping: 4.49, image: image))
             if out.count >= 16 { break }
+        }
+        return out
+    }
+
+    private static func parseEbayHtml(_ html: String, _ query: String) -> [LiveListing] {
+        guard !html.isEmpty else { return [] }
+        let ns = html as NSString
+        var seen = Set<String>()
+        var out: [LiveListing] = []
+        let patterns = [
+            #"data-listingid="?(\d{12,14})"?"#,
+            #"https://www\.ebay\.com/itm/(\d{12,14})"#
+        ]
+        for pat in patterns where out.count < 50 {
+            guard let re = try? NSRegularExpression(pattern: pat) else { continue }
+            for m in re.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+                let id = ns.substring(with: m.range(at: 1))
+                if !seen.insert(id).inserted { continue }
+                let start = max(0, m.range.location - 200)
+                let len = min(ns.length - start, 3500)
+                let chunk = ns.substring(with: NSRange(location: start, length: len))
+                let rawTitle = firstMatch(chunk, #"alt="([^"]{8,240})""#)
+                    .map { $0.replacingOccurrences(of: "alt=\"", with: "").replacingOccurrences(of: "\"", with: "") }
+                    ?? ""
+                let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                if title.isEmpty || title.localizedCaseInsensitiveContains("shop on ebay") || Appraise.skipListing(title) { continue }
+                if !Appraise.titleMatches(title, query) { continue }
+                guard let price = firstPrice(chunk) else { continue }
+                let image = firstMatch(chunk, #"https://i\.ebayimg\.com/images/g/[^"'\s)]+"#)
+                let free = chunk.localizedCaseInsensitiveContains("free shipping") || chunk.localizedCaseInsensitiveContains("free delivery")
+                out.append(LiveListing(id: id, marketplace: "ebay", title: title, url: "https://www.ebay.com/itm/\(id)", price: price, shipping: free ? 0 : 4.47, image: image))
+                if out.count >= 50 { break }
+            }
+        }
+        return out
+    }
+
+    private static func parseMercariHtml(_ html: String, _ query: String) -> [LiveListing] {
+        guard !html.isEmpty else { return [] }
+        let ns = html as NSString
+        var seen = Set<String>()
+        var out: [LiveListing] = []
+        guard let re = try? NSRegularExpression(pattern: #"/us/item/(m\d{8,})/?[^"']*">([\s\S]{0,1200}?)</a>"#, options: .caseInsensitive) else {
+            return []
+        }
+        for m in re.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            let id = ns.substring(with: m.range(at: 1))
+            if !seen.insert(id).inserted { continue }
+            let inner = ns.substring(with: m.range(at: 2))
+            let alt = firstMatch(inner, #"alt="([^"]{6,240})""#)
+                .map { $0.replacingOccurrences(of: "alt=\"", with: "").replacingOccurrences(of: "\"", with: "") }
+            let stripped = inner.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+            let title = (alt ?? stripped)
+                .replacingOccurrences(of: #"\$[0-9,.]+\s*"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if title.isEmpty || Appraise.skipListing(title) || !Appraise.titleMatches(title, query) { continue }
+            let image = firstMatch(inner, #"https://u-mercari-images\.mercdn\.net/[^"'\s)]+"#)
+                ?? "https://u-mercari-images.mercdn.net/photos/\(id)_1.jpg"
+            out.append(LiveListing(id: id, marketplace: "mercari", title: title, url: "https://www.mercari.com/us/item/\(id)/", price: firstPrice(stripped), shipping: 4.49, image: image))
+            if out.count >= 50 { break }
         }
         return out
     }

@@ -72,8 +72,10 @@ export function serverFnClientKey(scope: string): string {
 
 export class RateLimitedError extends Error {
   readonly status = 429;
-  constructor(readonly retryAfterMs: number) {
+  readonly retryAfterMs: number;
+  constructor(retryAfterMs: number) {
     super("Too many scans from this connection. Give it a minute.");
     this.name = "RateLimitedError";
+    this.retryAfterMs = retryAfterMs;
   }
 }

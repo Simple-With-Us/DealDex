@@ -67,6 +67,11 @@ export async function loadAlertRules(): Promise<AlertRuleRow[]> {
   return sql<AlertRuleRow>`select * from alert_rules where enabled = true`;
 }
 
+export async function loadUserAlertRules(userId: string): Promise<AlertRuleRow[]> {
+  const sql = await getSql();
+  return sql<AlertRuleRow>`select * from alert_rules where user_id = ${userId} order by name asc`;
+}
+
 export async function upsertAlertRule(row: AlertRuleRow): Promise<void> {
   const sql = await getSql();
   await sql`

@@ -30,6 +30,7 @@ data class DeskState(
     val query: String = "",
     val loading: Boolean = false,
     val rows: List<ScoredListing> = emptyList(),
+    val scanNotes: List<String> = emptyList(),
     val error: String? = null,
     val view: String = "all",
     val sources: Set<String> = setOf("ebay", "mercari"),
@@ -76,8 +77,138 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
             origin = prefs.origin.ifBlank { "https://dealdex.net" },
             loginEmail = prefs.email,
             accountEmail = if (prefs.signedIn()) prefs.email else "",
+            savedItems = loadSavedItems(),
+            rules = loadRules(),
         )
         scan("")
+    }
+
+    private fun loadSavedItems(): List<SavedAppraisal> {
+        val raw = prefs.savedJson
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        SavedAppraisal(
+                            id = o.optString("id"),
+                            cardId = o.optString("cardId"),
+                            cardName = o.optString("cardName"),
+                            setName = o.optString("setName"),
+                            localId = o.optString("localId"),
+                            marketplace = o.optString("marketplace"),
+                            listingTitle = o.optString("listingTitle"),
+                            listingPrice = o.optDouble("listingPrice", 0.0),
+                            marketPrice = if (o.isNull("marketPrice")) null else o.optDouble("marketPrice"),
+                            spread = if (o.isNull("spread")) null else o.optDouble("spread"),
+                            verdict = o.optString("verdict", "fair"),
+                            condition = o.optString("condition", "NM"),
+                            grade = o.optString("grade", "raw"),
+                            status = o.optString("status", "watching"),
+                            createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistSavedItems(items: List<SavedAppraisal>) {
+        val arr = JSONArray()
+        for (item in items) {
+            val o = JSONObject()
+                .put("id", item.id)
+                .put("cardId", item.cardId)
+                .put("cardName", item.cardName)
+                .put("setName", item.setName)
+                .put("localId", item.localId)
+                .put("marketplace", item.marketplace)
+                .put("listingTitle", item.listingTitle)
+                .put("listingPrice", item.listingPrice)
+                .put("verdict", item.verdict)
+                .put("condition", item.condition)
+                .put("grade", item.grade)
+                .put("status", item.status)
+                .put("createdAt", item.createdAt)
+            if (item.marketPrice != null) o.put("marketPrice", item.marketPrice)
+            if (item.spread != null) o.put("spread", item.spread)
+            arr.put(o)
+        }
+        prefs.savedJson = arr.toString()
+    }
+
+    private fun loadRules(): List<AlertRule> {
+        val fallback = listOf(AlertRule("default", "Steals under $100"))
+        val raw = prefs.rulesJson
+        if (raw.isBlank()) return fallback
+        val token = prefs.pushoverToken
+        return runCatching {
+            val arr = JSONArray(raw)
+            val parsed = buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val ch = o.optJSONObject("channels") ?: JSONObject()
+                    val ab = o.optJSONObject("autoBuy") ?: JSONObject()
+                    add(
+                        AlertRule(
+                            id = o.optString("id", "default"),
+                            name = o.optString("name", "Steals under $100"),
+                            enabled = o.optBoolean("enabled", true),
+                            maxPrice = if (o.isNull("maxPrice")) null else o.optDouble("maxPrice"),
+                            minSpread = if (o.isNull("minSpread")) null else o.optDouble("minSpread"),
+                            keyword = o.optString("keyword", ""),
+                            channels = me.grok.dealdex.data.AlertChannels(
+                                emailToggle = false,
+                                smsToggle = false,
+                                pushoverToggle = ch.optBoolean("pushoverToggle", false),
+                                pushoverUser = ch.optString("pushoverUser", ""),
+                                pushoverToken = if (i == 0) token else "",
+                            ),
+                            autoBuy = me.grok.dealdex.data.AutoBuyConfig(
+                                enabled = ab.optBoolean("enabled", false),
+                                dryRun = ab.optBoolean("dryRun", true),
+                                maxPriceCents = ab.optInt("maxPriceCents", 5000),
+                                minSpread = ab.optDouble("minSpread", 0.18),
+                                maxMonthlyCents = ab.optInt("maxMonthlyCents", 50000),
+                                maxDailyCents = ab.optInt("maxDailyCents", 10000),
+                                coolHours = ab.optInt("coolHours", 24),
+                                marketplace = "ebay",
+                            ),
+                        ),
+                    )
+                }
+            }
+            parsed.ifEmpty { fallback }
+        }.getOrDefault(fallback)
+    }
+
+    private fun persistRules(rules: List<AlertRule>) {
+        rules.firstOrNull()?.let { prefs.pushoverToken = it.channels.pushoverToken }
+        val arr = JSONArray()
+        for (rule in rules) {
+            val o = JSONObject()
+                .put("id", rule.id)
+                .put("name", rule.name)
+                .put("enabled", rule.enabled)
+                .put("keyword", rule.keyword)
+                .put("channels", JSONObject()
+                    .put("pushoverToggle", rule.channels.pushoverToggle)
+                    .put("pushoverUser", rule.channels.pushoverUser))
+                .put("autoBuy", JSONObject()
+                    .put("enabled", rule.autoBuy.enabled)
+                    .put("dryRun", rule.autoBuy.dryRun)
+                    .put("maxPriceCents", rule.autoBuy.maxPriceCents)
+                    .put("minSpread", rule.autoBuy.minSpread)
+                    .put("maxMonthlyCents", rule.autoBuy.maxMonthlyCents)
+                    .put("maxDailyCents", rule.autoBuy.maxDailyCents)
+                    .put("coolHours", rule.autoBuy.coolHours))
+            if (rule.maxPrice != null) o.put("maxPrice", rule.maxPrice)
+            if (rule.minSpread != null) o.put("minSpread", rule.minSpread)
+            arr.put(o)
+        }
+        prefs.rulesJson = arr.toString()
     }
 
     private fun keys() = DeskKeys(
@@ -127,16 +258,33 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
         val current = _state.value.savedItems
         val next = listOf(item) + current.filterNot { it.id == item.id }
         _state.value = _state.value.copy(savedItems = next)
+        persistSavedItems(next)
+        val token = prefs.token
+        val origin = _state.value.origin.ifBlank { NativeAuth.DEFAULT_ORIGIN }
+        if (token.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                AccountApi.saveRemoteAppraisal(origin, token, item)
+            }
+        }
     }
 
     fun deleteSaved(id: String) {
         val next = _state.value.savedItems.filterNot { it.id == id }
         _state.value = _state.value.copy(savedItems = next)
+        persistSavedItems(next)
+        val token = prefs.token
+        val origin = _state.value.origin.ifBlank { NativeAuth.DEFAULT_ORIGIN }
+        if (token.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                AccountApi.deleteRemoteAppraisal(origin, token, id)
+            }
+        }
     }
 
     fun updateSavedStatus(id: String, status: String) {
         val next = _state.value.savedItems.map { if (it.id == id) it.copy(status = status) else it }
         _state.value = _state.value.copy(savedItems = next)
+        persistSavedItems(next)
     }
 
     fun saveKeys() {
@@ -153,11 +301,11 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val origin = _state.value.origin.ifBlank { "https://dealdex.net" }
-                val rows = Market.scan(q, desk, sources, origin)
-                _state.value = _state.value.copy(loading = false, rows = rows)
-                fireAlerts(rows)
+                val outcome = Market.scanWithNotes(q, desk, sources, origin)
+                _state.value = _state.value.copy(loading = false, rows = outcome.rows, scanNotes = outcome.notes)
+                fireAlerts(outcome.rows)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(loading = false, error = e.message ?: "Scan failed")
+                _state.value = _state.value.copy(loading = false, rows = emptyList(), scanNotes = emptyList(), error = e.message ?: "Scan failed")
             }
         }
     }
@@ -165,6 +313,15 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
     fun saveRule(rule: AlertRule) {
         val next = _state.value.rules.filterNot { it.id == rule.id } + rule
         _state.value = _state.value.copy(rules = next)
+        persistRules(next)
+        val token = prefs.token
+        val origin = _state.value.origin.ifBlank { NativeAuth.DEFAULT_ORIGIN }
+        val sources = _state.value.sources
+        if (token.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                AccountApi.syncAlertRule(origin, token, rule, sources)
+            }
+        }
     }
 
     fun startOAuth(ctx: Context, provider: String) {
@@ -270,15 +427,28 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
                 if (rule.maxPrice != null && (row.listing.price ?: Double.MAX_VALUE) > rule.maxPrice) continue
                 if (rule.minSpread != null && (a.spread ?: -1.0) < rule.minSpread) continue
                 if (rule.keyword.isNotBlank() && !row.listing.title.contains(rule.keyword, true)) continue
+                val priceText = row.listing.price?.let { "$%.2f".format(it) } ?: "—"
                 val n = NotificationCompat.Builder(ctx, "deals")
                     .setSmallIcon(R.drawable.ic_delta)
                     .setContentTitle(rule.name)
-                    .setContentText("${row.listing.title} · $${row.listing.price}")
+                    .setContentText("${row.listing.title} · $priceText")
                     .setAutoCancel(true)
                     .build()
                 try {
                     NotificationManagerCompat.from(ctx).notify(i++, n)
                 } catch (_: SecurityException) {
+                }
+                if (rule.channels.pushoverToggle &&
+                    rule.channels.pushoverUser.isNotBlank() &&
+                    rule.channels.pushoverToken.isNotBlank()
+                ) {
+                    AccountApi.sendPushover(
+                        userKey = rule.channels.pushoverUser,
+                        apiToken = rule.channels.pushoverToken,
+                        title = "DealDex · ${rule.name}",
+                        message = "${row.listing.title}\n${row.listing.marketplace} $priceText",
+                        url = row.listing.url,
+                    )
                 }
             }
         }

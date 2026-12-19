@@ -131,4 +131,27 @@ enum DeskStore {
     }
 
     static var signedIn: Bool { !token.isEmpty }
+
+    /// Persisted alert rule; the Pushover API token is kept in Keychain so a
+    /// credential never sits in UserDefaults.
+    static var alertRule: AlertRule {
+        get {
+            var rule = AlertRule(id: "default", name: "Steals under $100")
+            if let data = d.data(forKey: "dealdex.alertRule"),
+               let decoded = try? JSONDecoder().decode(AlertRule.self, from: data) {
+                rule = decoded
+            }
+            rule.channels.pushoverToken = SecureStore.read("pushover_token")
+            return rule
+        }
+        set {
+            var copy = newValue
+            let token = copy.channels.pushoverToken
+            SecureStore.write("pushover_token", token)
+            copy.channels.pushoverToken = ""
+            if let data = try? JSONEncoder().encode(copy) {
+                d.set(data, forKey: "dealdex.alertRule")
+            }
+        }
+    }
 }

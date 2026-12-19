@@ -124,6 +124,7 @@ export const SETTING_DEFS: SettingDef[] = [
   // -- Env config ---------------------------------------------------------
   { name: "BETTER_AUTH_URL", kind: "env", blurb: "Public origin for Better Auth (deployed).  Unset → per-request dynamic base URL." },
   { name: "EBAY_REDIRECT_URI", kind: "env", blurb: "eBay OAuth redirect URI registered on the eBay app." },
+  { name: "EBAY_OAUTH_SCOPES", kind: "env", default: "https://api.ebay.com/oauth/api_scope", blurb: "Space-separated eBay user OAuth scopes requested during Connect eBay." },
   { name: "EBAY_ENV", kind: "env", default: "production", blurb: "eBay environment: production or sandbox." },
   { name: "SENTRY_DSN", kind: "env", blurb: "Sentry DSN for server error reporting." },
   { name: "SENTRY_ENV", kind: "env", blurb: "Sentry environment label.  Falls back to VERCEL_ENV / NODE_ENV." },

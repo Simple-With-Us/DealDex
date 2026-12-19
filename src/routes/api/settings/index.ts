@@ -1,13 +1,16 @@
 /**
  * GET /api/settings — current user's settings (no secrets).
- * PUT /api/settings — patch the non-secret fields (e.g. proxy_url_override).
+ * PUT /api/settings — patch non-secret fields (e.g. proxy_url_override) or pass
+ *   `{ disconnect_ebay: true }` to revoke the stored eBay link.
+ * DELETE /api/settings — disconnect the user's eBay account cleanly without
+ *   clearing their proxy override or other preferences.
  *
- * Secrets (refresh tokens, pushover creds) are only ever written by the
- * vendor's OAuth callback; the UI can read a masked view but never write
- * them.  This keeps a Settings page from leaking the refresh token through
- * a stale form re-submit.
+ * Auth: accepts either the web Better Auth session cookie or a native
+ * `Authorization: Bearer <token>` header via `requireUserId`.
  */
 import { createFileRoute } from "@tanstack/react-router";
+import { requireUserId } from "@/lib/auth/verify.server";
+import { ensureDbReady } from "@/lib/db";
 import { loadUserSettings, upsertUserSettings } from "@/lib/server/user-settings-store";
 
 type SettingsView = {
@@ -52,38 +55,74 @@ function viewOf(s: Awaited<ReturnType<typeof loadUserSettings>>): SettingsView {
   };
 }
 
-async function getUserId(request: Request): Promise<string | null> {
-  // Stub: future Better Auth / Clerk middleware supplies this.  Until then,
-  // the demo accepts an X-Demo-User header so curl tests can drive the
-  // endpoint without spinning up a session.
-  const header = request.headers.get("x-demo-user")?.trim();
-  if (header) return header;
-  // Pull from the auth context if available.
-  const fromContext = request.headers.get("x-user-id")?.trim();
-  return fromContext || null;
+function bearer(request: Request): string | undefined {
+  const h = request.headers.get("authorization") ?? "";
+  const m = /^Bearer\s+(.+)$/i.exec(h);
+  return m?.[1]?.trim();
+}
+
+async function resolveUser(request: Request): Promise<string | Response> {
+  try {
+    await ensureDbReady();
+    return await requireUserId(bearer(request));
+  } catch (err) {
+    const status = (err as { status?: unknown })?.status;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      return Response.json(
+        { error: status === 401 ? "unauthorized" : "request rejected" },
+        { status },
+      );
+    }
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
 }
 
 export const Route = createFileRoute("/api/settings/")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const userId = await getUserId(request);
-        if (!userId) return Response.json({ error: "unauthorized" }, { status: 401 });
+        const userId = await resolveUser(request);
+        if (userId instanceof Response) return userId;
         const s = await loadUserSettings(userId);
         return Response.json(viewOf(s));
       },
       PUT: async ({ request }) => {
-        const userId = await getUserId(request);
-        if (!userId) return Response.json({ error: "unauthorized" }, { status: 401 });
+        const userId = await resolveUser(request);
+        if (userId instanceof Response) return userId;
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         // Only allow non-secret fields; refresh tokens + pushover creds are
-        // vendor-set only.
+        // vendor-set only.  `disconnect_ebay: true` clears the stored link.
         const patch: Parameters<typeof upsertUserSettings>[1] = {};
-        if (typeof body.proxy_url_override === "string") patch.proxy_url_override = body.proxy_url_override.trim() || null;
-        if (typeof body.email_address === "string") patch.email_address = body.email_address.trim() || null;
-        if (typeof body.sms_e164 === "string") patch.sms_e164 = body.sms_e164.trim() || null;
-        if (typeof body.sms_provider === "string") patch.sms_provider = body.sms_provider.trim() || null;
+        if (body.disconnect_ebay === true) {
+          patch.ebay_refresh_token = null;
+          patch.ebay_oauth_expiry = null;
+          patch.ebay_username = null;
+          patch.ebay_scopes = [];
+        }
+        if (typeof body.proxy_url_override === "string") {
+          patch.proxy_url_override = body.proxy_url_override.trim() || null;
+        }
+        if (typeof body.email_address === "string") {
+          patch.email_address = body.email_address.trim() || null;
+        }
+        if (typeof body.sms_e164 === "string") {
+          patch.sms_e164 = body.sms_e164.trim() || null;
+        }
+        if (typeof body.sms_provider === "string") {
+          patch.sms_provider = body.sms_provider.trim() || null;
+        }
         const updated = await upsertUserSettings(userId, patch);
+        return Response.json(viewOf(updated));
+      },
+      DELETE: async ({ request }) => {
+        const userId = await resolveUser(request);
+        if (userId instanceof Response) return userId;
+        const updated = await upsertUserSettings(userId, {
+          ebay_refresh_token: null,
+          ebay_oauth_expiry: null,
+          ebay_username: null,
+          ebay_scopes: [],
+        });
         return Response.json(viewOf(updated));
       },
     },

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseEbayHtml } from "./ebay";
 import { ASSUMED_SHIPPING, decodeHtml, parseShipping, significantTokens } from "./html";
+import { parseMercariHtml } from "./mercari";
 
 test("named HTML entities actually decode", () => {
   // Five of these replacements used to be no-ops (`&` -> `&`, `"` -> `"`, …)
@@ -75,4 +77,53 @@ test("a neighbouring listing's free shipping does not zero this row's postage", 
 test("free shipping still wins when it is this listing's own line", () => {
   const chunk = `$120.00 Free delivery Charizard${" ".repeat(120)}NEXT +$8.99 delivery`;
   assert.deepEqual(parseShipping(chunk, "ebay"), { amount: 0, estimated: false });
+});
+
+test("parseEbayHtml parses classic s-item cards in addition to s-card", () => {
+  const html = `
+    <li class="s-item s-item__pl-on-bottom">
+      <a href="https://www.ebay.com/itm/123456789012?hash=item1">
+        <img src="https://i.ebayimg.com/images/g/abc123/s-l500.jpg" alt="Charizard Base Set Holo 4/102" />
+      </a>
+      <div class="s-item__title"><span role="heading">Charizard Base Set Holo 4/102</span></div>
+      <span class="s-item__price">$299.99</span>
+      <span>Free shipping</span>
+    </li>
+  `;
+  const rows = parseEbayHtml(html, "charizard");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.id, "123456789012");
+  assert.equal(rows[0]?.price, 299.99);
+  assert.equal(rows[0]?.shipping, 0);
+  assert.equal(rows[0]?.image, "https://i.ebayimg.com/images/g/abc123/s-l500.jpg");
+});
+
+test("parseMercariHtml extracts items from __NEXT_DATA__ and anchor fallbacks", () => {
+  const nextPayload = {
+    props: {
+      pageProps: {
+        items: [
+          {
+            id: "m12345678901",
+            name: "Charizard VMAX Shining Fates",
+            price: 8500,
+            thumbnails: ["https://u-mercari-images.mercdn.net/photos/m12345678901_1.jpg"],
+          },
+        ],
+      },
+    },
+  };
+  const html = `
+    <script id="__NEXT_DATA__" type="application/json">${JSON.stringify(nextPayload)}</script>
+    <a href="https://www.mercari.com/us/item/m98765432109/">
+      <img src="https://u-mercari-images.mercdn.net/photos/m98765432109_1.jpg" alt="Charizard Holo 4/102" />
+      <span>$45.00</span>
+    </a>
+  `;
+  const rows = parseMercariHtml(html, "charizard");
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0]?.id, "m12345678901");
+  assert.equal(rows[0]?.price, 85);
+  assert.equal(rows[1]?.id, "m98765432109");
+  assert.equal(rows[1]?.price, 45);
 });

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -36,7 +38,7 @@ fun AlertsScreen(vm: DeskViewModel, state: DeskState) {
     LaunchedEffect(rule.enabled) {
         if (rule.enabled) activity?.requestNotificationPermission()
     }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("ALERTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Native deal pings", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(16.dp))
@@ -72,30 +74,18 @@ fun AlertsScreen(vm: DeskViewModel, state: DeskState) {
         Spacer(Modifier.height(16.dp))
         Text("Out-of-app channels", style = MaterialTheme.typography.titleSmall)
         val channels = rule.channels
-        ChannelRow(label = "Email me", checked = channels.emailToggle) { on ->
-            vm.saveRule(rule.copy(channels = channels.copy(emailToggle = on)))
-        }
-        if (channels.emailToggle) {
-            OutlinedTextField(
-                channels.email,
-                { vm.saveRule(rule.copy(channels = channels.copy(email = it))) },
-                label = { Text("Email address") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-        ChannelRow(label = "SMS me", checked = channels.smsToggle) { on ->
-            vm.saveRule(rule.copy(channels = channels.copy(smsToggle = on)))
-        }
-        if (channels.smsToggle) {
-            OutlinedTextField(
-                channels.phone,
-                { vm.saveRule(rule.copy(channels = channels.copy(phone = it))) },
-                label = { Text("Mobile number (E.164)") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-        }
+        Text(
+            "Email — Not available yet",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+        Text(
+            "Text message — Not available yet",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
         ChannelRow(label = "Pushover", checked = channels.pushoverToggle) { on ->
             vm.saveRule(rule.copy(channels = channels.copy(pushoverToggle = on)))
         }
@@ -118,7 +108,7 @@ fun AlertsScreen(vm: DeskViewModel, state: DeskState) {
             Spacer(Modifier.height(8.dp))
         }
         Text(
-            "Out-of-app channels are gated by server-side providers; the alert config is saved locally today and the runner will pick it up once the providers are wired (server-side PR #7).",
+            "Pushover alerts are delivered straight to your Pushover key.\u00A0 Email and text message alerts are not available yet.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

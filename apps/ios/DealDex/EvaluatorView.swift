@@ -2,10 +2,12 @@ import SwiftUI
 
 struct EvaluatorView: View {
     var initialCard: TcgCard? = nil
-    @StateObject private var savedStore = SavedStore()
+    @EnvironmentObject var savedStore: SavedStore
     @State private var query: String = ""
     @State private var searching: Bool = false
     @State private var searchResults: [TcgCard] = []
+    @State private var searchEmpty: Bool = false
+    @State private var searchError: String?
     @State private var activeCard: TcgCard?
     @State private var askPrice: String = ""
     @State private var shipping: String = "4.50"
@@ -14,6 +16,7 @@ struct EvaluatorView: View {
     @State private var finish: String = ""
     @State private var marketplace: String = "ebay"
     @State private var isSaved: Bool = false
+    @State private var copied: Bool = false
 
     private let conditions = ["NM", "LP", "MP", "HP", "DMG"]
     private let grades = ["raw", "PSA 10", "PSA 9", "PSA 8", "BGS 10", "CGC 10", "ACE 10"]
@@ -48,6 +51,20 @@ struct EvaluatorView: View {
                             Spacer()
                         }
                         .padding()
+                    } else if let searchError {
+                        Text(searchError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                    } else if searchEmpty {
+                        Text("No matching Pokémon cards found.\u{00A0} Try a name plus set, like “Charizard 151”.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
                     } else if !searchResults.isEmpty && activeCard == nil {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("SELECT MATCHING CARD")
@@ -229,7 +246,10 @@ struct EvaluatorView: View {
                                             Button {
                                                 shareDeal(card: card, allIn: allIn, book: book, spread: spread, verdict: verdict, flipNet: flipNet)
                                             } label: {
-                                                Image(systemName: "square.and.arrow.up")
+                                                HStack(spacing: 4) {
+                                                    Image(systemName: copied ? "checkmark" : "square.and.arrow.up")
+                                                    if copied { Text("Copied").font(.caption) }
+                                                }
                                             }
                                             .buttonStyle(.bordered)
                                         }
@@ -301,15 +321,20 @@ struct EvaluatorView: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
         searching = true
+        searchEmpty = false
+        searchError = nil
         activeCard = nil
         do {
             searchResults = try await Market.searchCards(q)
             if let first = searchResults.first {
                 activeCard = first
                 finish = first.finishes.first?.key ?? ""
+            } else {
+                searchEmpty = true
             }
         } catch {
             searchResults = []
+            searchError = "Could not reach the card catalog.\u{00A0} Try again in a moment."
         }
         searching = false
     }
@@ -338,5 +363,10 @@ struct EvaluatorView: View {
     private func shareDeal(card: TcgCard, allIn: Double, book: Double, spread: Double, verdict: String, flipNet: Double) {
         let text = "🔥 DealDex: \(card.name) (\(card.setName) #\(card.localId)) · Ask: $\(String(format: "%.2f", allIn)) · Book: $\(String(format: "%.2f", book)) (\(String(format: "%+.1f%%", spread * 100))) · Verdict: \(verdict.capitalized) · Net Flip: $\(String(format: "%.2f", flipNet)) · https://dealdex.net/card/\(card.id)"
         UIPasteboard.general.string = text
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
+        }
     }
 }

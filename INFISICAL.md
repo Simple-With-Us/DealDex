@@ -37,7 +37,7 @@ eBay (server-side website scan + Browse API): `EBAY_APP_ID`, `EBAY_CERT_ID`.
 
 ### Env config
 
-`BETTER_AUTH_URL` (deployed origin; unset → per-request dynamic base URL), `EBAY_REDIRECT_URI`, `EBAY_ENV` (`production`|`sandbox`, default `production`), `SENTRY_DSN`, `SENTRY_ENV`, `SENTRY_TRACES_SAMPLE_RATE` (default `0.2`).
+`BETTER_AUTH_URL` (deployed origin; unset → per-request dynamic base URL), `EBAY_REDIRECT_URI`, `EBAY_OAUTH_SCOPES` (default `https://api.ebay.com/oauth/api_scope`), `EBAY_ENV` (`production`|`sandbox`, default `production`), `SENTRY_DSN`, `SENTRY_ENV`, `SENTRY_TRACES_SAMPLE_RATE` (default `0.2`).
 
 ### Tunable knobs (arb / scan / scoring parameters)
 

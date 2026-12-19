@@ -151,6 +151,25 @@ class Prefs(private val ctx: Context) {
             plain.edit().putString("email", v).apply()
         }
 
+    /** Persisted saved appraisals (JSON array). */
+    var savedJson: String
+        get() = plain.getString("saved_appraisals", "") ?: ""
+        set(v) {
+            plain.edit().putString("saved_appraisals", v).apply()
+        }
+
+    /** Persisted alert rules (JSON array, without Pushover API token). */
+    var rulesJson: String
+        get() = plain.getString("alert_rules", "") ?: ""
+        set(v) {
+            plain.edit().putString("alert_rules", v).apply()
+        }
+
+    /** Pushover API token stored in encrypted prefs so secrets stay out of plaintext prefs. */
+    var pushoverToken: String
+        get() = secret("pushover_token")
+        set(v) = setSecret("pushover_token", v)
+
     fun signedIn() = token.isNotBlank()
 
     private companion object {

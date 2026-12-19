@@ -137,8 +137,38 @@ struct ScanView: View {
                     ProgressView("Reading eBay and Mercari…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 } else if let err = desk.error {
-                    Text(err).foregroundStyle(.red)
-                    Spacer()
+                    VStack(spacing: 10) {
+                        Text(err).foregroundStyle(.red).multilineTextAlignment(.center)
+                        Button("Try Again") {
+                            Task { await desk.scan(notify: false) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.25, green: 0.29, blue: 0.20))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                } else if desk.visible.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                        Text("No live listings matched right now.")
+                            .font(.headline)
+                        if !desk.scanNotes.isEmpty {
+                            ForEach(desk.scanNotes, id: \.self) { note in
+                                Text(note)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        Button("Try Again") {
+                            Task { await desk.scan(notify: false) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.25, green: 0.29, blue: 0.20))
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 12) {
@@ -198,8 +228,14 @@ struct ScanView: View {
 
 struct ListingRow: View {
     let row: ScoredListing
-    @StateObject private var savedStore = SavedStore()
-    @State private var isSaved: Bool = false
+    @EnvironmentObject var savedStore: SavedStore
+
+    private var savedId: String? {
+        guard let card = row.card else { return nil }
+        return savedStore.contains(cardId: card.id, listingTitle: row.listing.title)
+    }
+
+    private var isSaved: Bool { savedId != nil }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -306,6 +342,10 @@ struct ListingRow: View {
     }
 
     private func toggleSave() {
+        if let id = savedId {
+            savedStore.delete(id: id)
+            return
+        }
         guard let card = row.card, let ask = row.listing.price else { return }
         let item = SavedAppraisal(
             cardId: card.id,
@@ -324,7 +364,6 @@ struct ListingRow: View {
             createdAt: Date()
         )
         savedStore.save(item: item)
-        isSaved = true
     }
 
     private func money(_ n: Double?) -> String {

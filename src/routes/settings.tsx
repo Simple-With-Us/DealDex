@@ -103,7 +103,7 @@ function SettingsPage() {
   return (
     <Shell>
       <h1 className="font-display text-4xl tracking-tight">Settings</h1>
-      <ConnectedAccountsSection />
+      <ConnectedAccountsSection userId={user?.id ?? null} />
       <section className="mt-8">
         <h2 className="font-display text-xl tracking-tight">Appearance</h2>
         <p className="mt-1 text-sm text-muted">Light, dark, or match this device.</p>
@@ -225,14 +225,17 @@ function SettingsPage() {
  * Per-user proxy URL override is the one exception — it's a single
  * opt-in field, not a credential — so it stays as a plain input.
  */
-function ConnectedAccountsSection() {
+function ConnectedAccountsSection({ userId }: { userId: string | null }) {
   const [settings, setSettings] = useState<Awaited<ReturnType<typeof fetchSettings>> | null>(null);
   const [proxyOverride, setProxyOverride] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    refresh();
+    void refresh();
+  }, [userId]);
+
+  useEffect(() => {
     // Pick up ?ebay=connected / ?ebay=error from the OAuth callback.
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -410,18 +413,11 @@ async function updateSettings(patch: Partial<SettingsView>): Promise<SettingsVie
 }
 
 async function disconnectSettings(): Promise<void> {
-  // The server doesn't expose a "delete" verb here yet — a one-shot DELETE
-  // helper is enough for the demo.  Future: /api/settings/ebay/disconnect.
   const res = await fetch("/api/settings", {
-    method: "PUT",
+    method: "DELETE",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ proxy_url_override: "" }),
   });
   if (!res.ok) throw new Error("Could not disconnect eBay.");
-  // The eBay disconnect path lands in a follow-up PR — until then the
-  // button is a no-op aside from clearing the proxy override.
-  void res;
 }
 
 // Tiny wrapper for the eBay OAuth start endpoint; the server function is the

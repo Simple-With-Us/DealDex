@@ -8,6 +8,7 @@ import { fetchKeyedQuotes } from "@/lib/tcg/paid-sources";
 import type { ListingInput, TcgCard } from "@/lib/tcg/types";
 import { applyVerification } from "@/lib/tcg/verify";
 import type { DeskKeys } from "@/lib/settings/keys";
+import { searchEbayBrowseEnabled } from "./ebay-browse";
 import { searchEbay } from "./ebay";
 import { significantTokens } from "./html";
 import { searchMercari } from "./mercari";
@@ -154,7 +155,7 @@ export async function scanAndScore(
     listings.push(
       ...(await withScanSpan(SCAN_SPAN.mercari, async (span) => {
         try {
-          const rows = await searchMercari(query);
+          const rows = await searchMercari(query, { userProxyUrl: options.userProxyUrl });
           span?.setAttribute("scan.marketplace", "mercari");
           span?.setAttribute("listing.count", rows.length);
           return rows;
@@ -169,6 +170,9 @@ export async function scanAndScore(
   const ebay = listings.filter((l) => l.marketplace === "ebay").length;
   const mercari = listings.filter((l) => l.marketplace === "mercari").length;
   if (sources.includes("ebay") && ebay === 0) {
+    if (!searchEbayBrowseEnabled(env)) {
+      errors.push("ebay: EBAY_APP_ID/EBAY_CERT_ID not configured; fallback sources returned 0 rows.");
+    }
     notes.push("eBay returned no singles for that search.");
   }
   if (sources.includes("mercari") && mercari === 0) {

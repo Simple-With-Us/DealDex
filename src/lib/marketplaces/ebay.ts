@@ -40,13 +40,12 @@ export async function searchEbay(
   // Try the official Browse API first when both keys are configured.  This
   // avoids the Vercel datacenter IP getting 403'd on the raw HTML scrape,
   // and gives paging up to ~50 listings per call across multiple pages.
-  if (searchEbayBrowseEnabled()) {
-    const browse = await searchEbayBrowse(query, EBAY_SCAN_CAP);
-    const filtered = filterBrowseByQuery(browse, query);
-    if (filtered.length >= Math.min(10, EBAY_SCAN_CAP / 2)) return filtered.slice(0, EBAY_SCAN_CAP);
-    if (filtered.length) {
-      // Browse returned a few good rows but the query filter is too narrow
-      // for the official search syntax — fall through to Jina to widen.
+  let browseRows: LiveListing[] = [];
+  if (searchEbayBrowseEnabled(env)) {
+    const browse = await searchEbayBrowse(query, EBAY_SCAN_CAP, env);
+    browseRows = filterBrowseByQuery(browse, query);
+    if (browseRows.length >= Math.min(10, EBAY_SCAN_CAP / 2)) {
+      return browseRows.slice(0, EBAY_SCAN_CAP);
     }
   }
 
@@ -56,22 +55,34 @@ export async function searchEbay(
     `https://www.ebay.com/sch/183454/i.html?_nkw=${encodeURIComponent(nkw)}` +
     `&LH_BIN=1&_ipg=60&rt=nc&_udlo=3` +
     (broad ? "&_sop=10" : "");
+  const merge = (extra: LiveListing[]): LiveListing[] => {
+    const out = [...browseRows];
+    const seen = new Set(out.map((r) => r.id));
+    for (const row of extra) {
+      if (out.length >= EBAY_SCAN_CAP) break;
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      out.push(row);
+    }
+    return out;
+  };
+
   const jina = await fetchJina(jinaUrl);
   const fromJina = parseJinaEbay(jina, query);
-  if (fromJina.length) return fromJina;
+  if (fromJina.length) return merge(fromJina);
 
   const braveQ = nkw || "pokemon tcg";
   const brave = await fetchBraveHtml(`${braveQ} card site:ebay.com/itm`);
   const fromBrave = parseBraveListings(brave, query, "ebay");
-  if (fromBrave.length) return fromBrave;
+  if (fromBrave.length) return merge(fromBrave);
 
   const res = await fetchWithPool(jinaUrl, { headers: BROWSER_HEADERS }, env);
   if (res.ok) {
     const html = await res.text();
     const rows = parseEbayHtml(html, query);
-    if (rows.length) return rows;
+    if (rows.length) return merge(rows);
   }
-  return [];
+  return browseRows.slice(0, EBAY_SCAN_CAP);
 }
 
 export function parseEbayHtml(html: string, query = ""): LiveListing[] {
@@ -113,6 +124,48 @@ export function parseEbayHtml(html: string, query = ""): LiveListing[] {
       seller: parseEbaySellerFromText(chunk),
     });
     if (out.length >= EBAY_SCAN_CAP) break;
+  }
+
+  if (out.length < EBAY_SCAN_CAP) {
+    for (const match of html.matchAll(/<li[^>]*class="[^"]*\bs-item\b[^"]*"[^>]*>/g)) {
+      const start = match.index ?? 0;
+      const next = html.indexOf("<li ", start + 10);
+      const chunk = html.slice(start, next > 0 ? next : start + 14000);
+      const id = chunk.match(/ebay\.com\/itm\/(\d{12,14})/)?.[1];
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+
+      const titled =
+        chunk.match(/class="s-item__title"[^>]*>[\s\S]*?<span[^>]*>([^<]{6,240})<\/span>/)?.[1] ??
+        chunk.match(/alt="([^"]{8,240})"/)?.[1];
+      const title = decodeHtml(titled || "");
+      if (!title || /shop on ebay/i.test(title) || SKIP_LISTING.test(title)) continue;
+      if (!titleMatchesQuery(title, query)) continue;
+
+      const priceMatch = chunk.match(/s-item__price"[^>]*>\s*\$([0-9,]+\.?\d*)/);
+      const price = parseMoney(priceMatch?.[1]);
+      if (price == null || price < 2.5 || price >= 1_000_000) continue;
+
+      const img =
+        chunk.match(/(?:data-defer-load|src)="?(https:\/\/i\.ebayimg\.com\/images\/g\/[^ "']+)/)?.[1] ??
+        null;
+      const shipText = chunk.match(/s-item__(?:shipping|logisticsCost)[^>]*>([^<]{3,80})/i)?.[1];
+      const shipTail = priceMatch?.index != null ? chunk.slice(priceMatch.index) : chunk;
+      const ship = parseShipping(shipText ?? shipTail, "ebay");
+      out.push({
+        id,
+        marketplace: "ebay",
+        title,
+        url: `https://www.ebay.com/itm/${id}`,
+        price,
+        shipping: ship.amount,
+        shippingEstimated: ship.estimated,
+        image: img,
+        listedAt: parseListedAt(chunk),
+        seller: parseEbaySellerFromText(chunk),
+      });
+      if (out.length >= EBAY_SCAN_CAP) break;
+    }
   }
 
   return out;

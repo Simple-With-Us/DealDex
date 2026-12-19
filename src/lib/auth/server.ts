@@ -45,8 +45,10 @@ import { getSetting, initAppSettings } from "../server/app-settings";
 // Infisical-provided values win over the import-time environment.
 await initAppSettings();
 
-// Kick (and share) PGLite bootstrap as soon as the auth server module loads.
-void ensureDbReady();
+// Ensure DB bootstrap (including Neon/PGLite migrations) runs before Better Auth handles traffic.
+await ensureDbReady().catch((err) => {
+  console.error("[auth] ensureDbReady failed:", err);
+});
 
 /**
  * Preview secret must outlive module reloads: PGLite (and its session rows) is
@@ -106,12 +108,13 @@ const baseURL = explicitBaseURL ?? {
 // Origins Better Auth accepts on credentialed POSTs (sign-up/sign-in, etc.).
 // Missing entries here surface as FORBIDDEN "Invalid origin".
 const trustedOrigins: string[] = explicitBaseURL
-  ? [explicitBaseURL, ...LOCAL_DEV_ORIGINS]
+  ? [explicitBaseURL, "https://appleid.apple.com", ...LOCAL_DEV_ORIGINS]
   : [
       // Host wildcards (matched against Origin's host)
       ...previewAllowedHosts,
       // Full-origin wildcards (matched against Origin)
       ...previewAllowedHosts.flatMap((host) => [`https://${host}`, `http://${host}`]),
+      "https://appleid.apple.com",
       ...LOCAL_DEV_ORIGINS,
     ];
 
@@ -150,6 +153,7 @@ export const auth = betterAuth({
   // never merges them into one user — they stay separate identities.
   account: {
     encryptOAuthTokens: true,
+    storeStateStrategy: "database",
     accountLinking: {
       enabled: true,
       trustedProviders: SOCIAL_PROVIDERS.map((p) => p.id),
@@ -184,6 +188,14 @@ export const auth = betterAuth({
       session_data: { name: "__Host-grok-auth.session_data" },
       account_data: { name: "__Host-grok-auth.account_data" },
       dont_remember: { name: "__Host-grok-auth.dont_remember" },
+      // Apple Sign In uses cross-site `response_mode=form_post`, so browsers
+      // strip `SameSite=Lax` cookies on the POST to `/api/auth/callback/apple`.
+      // Scope `SameSite=None; Secure` strictly to the short-lived OAuth state
+      // cookie while keeping session cookies `SameSite=Lax`.
+      state: {
+        name: "__Host-grok-auth.state",
+        attributes: { secure: true, sameSite: "none", path: "/", httpOnly: true },
+      },
     },
   },
 

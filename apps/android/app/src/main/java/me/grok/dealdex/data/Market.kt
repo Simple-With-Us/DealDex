@@ -20,11 +20,22 @@ object Market {
 
     private const val JINA = "https://r.jina.ai/"
     private const val TCG = "https://api.tcgdex.net/v2/en"
+    private const val MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-    private fun get(url: String, accept: String = "text/plain"): String {
+    data class ScanOutcome(
+        val rows: List<ScoredListing>,
+        val notes: List<String> = emptyList(),
+    )
+
+    private fun get(
+        url: String,
+        accept: String = "text/plain",
+        userAgent: String = "DealDex/1.0 (android)",
+    ): String {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "DealDex/1.0 (android)")
+            .header("User-Agent", userAgent)
             .header("Accept", accept)
             .build()
         http.newCall(req).execute().use { res ->
@@ -48,13 +59,14 @@ object Market {
      * itself, and it is never given a key.  Paid desks ([PaidDesks.blend]) only
      * ever run here on the device.
      */
-    fun scan(
+    fun scanWithNotes(
         query: String,
         keys: DeskKeys = DeskKeys(),
         sources: Collection<String> = listOf("ebay", "mercari"),
         origin: String = "https://dealdex.net",
-    ): List<ScoredListing> {
+    ): ScanOutcome {
         val site = origin.trim().trimEnd('/').ifBlank { "https://dealdex.net" }
+        val requested = if (sources.isEmpty()) listOf("ebay", "mercari") else sources.toList()
         // Top-level Sentry transaction so the dashboard's per-platform scan
         // traces (web + iOS + Android) line up.  Child hops use the web
         // SCAN_SPAN names: scan.ebay, scan.mercari, scan.match,
@@ -62,35 +74,51 @@ object Market {
         val tx = io.sentry.Sentry.startTransaction("scan", "scan")
         return try {
             val onDeviceSpan = tx.startChild("scan.ondevice")
-            val rows: List<ScoredListing> = try {
-                val out = scanOnDevice(query, keys, sources, onDeviceSpan)
+            val rows: MutableList<ScoredListing> = try {
+                val out = scanOnDevice(query, keys, requested, onDeviceSpan)
                 onDeviceSpan.setData("scan.ondevice.count", out.size)
-                out
+                out.toMutableList()
             } catch (t: Throwable) {
                 onDeviceSpan.throwable = t
                 onDeviceSpan.setData("scan.ondevice.failed", true)
-                emptyList()
+                mutableListOf()
             } finally {
                 onDeviceSpan.finish()
             }
-            if (rows.isNotEmpty()) {
-                tx.finish()
-                return rows
+            val notes = mutableListOf<String>()
+            val present = rows.map { it.listing.marketplace }.toSet()
+            val missing = requested.filter { it !in present }
+            if (missing.isNotEmpty()) {
+                val siteSpan = tx.startChild("scan.site")
+                val fallback = try {
+                    val out = scanViaSiteOutcome(site, query, missing)
+                    siteSpan.setData("scan.site.count", out.rows.size)
+                    out
+                } catch (t: Throwable) {
+                    siteSpan.throwable = t
+                    siteSpan.setData("scan.site.failed", true)
+                    ScanOutcome(emptyList(), listOf("Could not reach the backup scan service for ${missing.joinToString(" and ")}."))
+                } finally {
+                    siteSpan.finish()
+                }
+                val seen = rows.map { it.listing.marketplace + it.listing.id }.toMutableSet()
+                val extraCache = HashMap<String, Double?>()
+                for (row in fallback.rows) {
+                    val key = row.listing.marketplace + row.listing.id
+                    if (!seen.add(key)) continue
+                    val enriched = if (row.card != null && row.listing.price != null && keys.any()) {
+                        val blend = extraCache.getOrPut(row.card.id) { PaidDesks.blend(row.card, keys) }
+                        if (blend != null) {
+                            row.copy(appraisal = Appraise.appraise(row.card, row.listing, row.grade, blend))
+                        } else row
+                    } else row
+                    rows.add(enriched)
+                }
+                notes.addAll(fallback.notes)
             }
-            val siteSpan = tx.startChild("scan.site")
-            val siteRows = try {
-                val out = scanViaSite(site, query, sources)
-                siteSpan.setData("scan.site.count", out.size)
-                out
-            } catch (t: Throwable) {
-                siteSpan.throwable = t
-                siteSpan.setData("scan.site.failed", true)
-                emptyList()
-            } finally {
-                siteSpan.finish()
-            }
+            rows.sortByDescending { it.appraisal?.spread ?: -99.0 }
             tx.finish()
-            siteRows
+            ScanOutcome(rows, notes)
         } catch (t: Throwable) {
             tx.throwable = t
             tx.finish()
@@ -98,7 +126,14 @@ object Market {
         }
     }
 
-    private fun scanViaSite(origin: String, query: String, sources: Collection<String>): List<ScoredListing> {
+    fun scan(
+        query: String,
+        keys: DeskKeys = DeskKeys(),
+        sources: Collection<String> = listOf("ebay", "mercari"),
+        origin: String = "https://dealdex.net",
+    ): List<ScoredListing> = scanWithNotes(query, keys, sources, origin).rows
+
+    private fun scanViaSiteOutcome(origin: String, query: String, sources: Collection<String>): ScanOutcome {
         // No `keys` field.  The endpoint refuses them and the privacy policy
         // says they never leave the phone; both halves have to stay true.
         val payload = JSONObject()
@@ -117,12 +152,21 @@ object Market {
             if (!res.isSuccessful) {
                 throw RuntimeException(json.optString("error", "Scan failed (${res.code})"))
             }
-            val arr = json.optJSONArray("rows") ?: return emptyList()
+            val notesArr = json.optJSONArray("notes")
+            val notes = buildList {
+                if (notesArr != null) {
+                    for (i in 0 until notesArr.length()) {
+                        val s = notesArr.optString(i)
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            }
+            val arr = json.optJSONArray("rows") ?: return ScanOutcome(emptyList(), notes)
             val out = ArrayList<ScoredListing>(arr.length())
             for (i in 0 until arr.length()) {
                 parseNativeRow(arr.optJSONObject(i))?.let { out.add(it) }
             }
-            return out
+            return ScanOutcome(out, notes)
         }
     }
 
@@ -187,10 +231,15 @@ object Market {
         val wantMercari = sources.contains("mercari")
         val ebayListings = if (wantEbay) {
             parent.hop("scan", "scan.ebay") { span ->
-                val md = get(
-                    JINA + "https://www.ebay.com/sch/183454/i.html?_nkw=${enc(ebayQ)}&LH_BIN=1&_ipg=60&_udlo=3&_sop=10",
-                )
-                val rows = parseEbay(md, q)
+                val url = "https://www.ebay.com/sch/183454/i.html?_nkw=${enc(ebayQ)}&LH_BIN=1&_ipg=60&_udlo=3&_sop=10"
+                val directHtml = runCatching { get(url, "text/html,application/xhtml+xml", MOBILE_UA) }.getOrDefault("")
+                val directRows = parseEbayHtml(directHtml, q)
+                val rows = if (directRows.isNotEmpty()) {
+                    directRows
+                } else {
+                    val md = runCatching { get(JINA + url) }.getOrDefault("")
+                    parseEbay(md, q)
+                }
                 span?.setData("scan.marketplace", "ebay")
                 span?.setData("listing.count", rows.size)
                 rows
@@ -200,8 +249,15 @@ object Market {
         }
         val mercListings = if (wantMercari) {
             parent.hop("scan", "scan.mercari") { span ->
-                val md = get(JINA + "https://www.mercari.com/search/?keyword=${enc(mercQ)}")
-                val rows = parseMercari(md, q)
+                val url = "https://www.mercari.com/search/?keyword=${enc(mercQ)}"
+                val directHtml = runCatching { get(url, "text/html,application/xhtml+xml", MOBILE_UA) }.getOrDefault("")
+                val directRows = parseMercariHtml(directHtml, q)
+                val rows = if (directRows.isNotEmpty()) {
+                    directRows
+                } else {
+                    val md = runCatching { get(JINA + url) }.getOrDefault("")
+                    parseMercari(md, q)
+                }
                 span?.setData("scan.marketplace", "mercari")
                 span?.setData("listing.count", rows.size)
                 rows
@@ -399,6 +455,59 @@ object Market {
                 price, 4.49, img ?: "https://u-mercari-images.mercdn.net/photos/${id}_1.jpg",
             )
             if (out.size >= 16) break
+        }
+        return out
+    }
+
+    private fun parseEbayHtml(html: String, query: String): List<LiveListing> {
+        if (html.isBlank()) return emptyList()
+        val seen = HashSet<String>()
+        val out = mutableListOf<LiveListing>()
+        val patterns = listOf(
+            Regex("""data-listingid="?(\d{12,14})"?"""),
+            Regex("""https://www\.ebay\.com/itm/(\d{12,14})"""),
+        )
+        for (re in patterns) {
+            if (out.size >= 50) break
+            for (m in re.findAll(html)) {
+                val id = m.groupValues[1]
+                if (!seen.add(id)) continue
+                val start = maxOf(0, m.range.first - 200)
+                val end = minOf(html.length, m.range.first + 3500)
+                val chunk = html.substring(start, end)
+                val title = Regex("""alt="([^"]{8,240})"""").find(chunk)?.groupValues?.get(1)?.trim().orEmpty()
+                if (title.isBlank() || title.contains("shop on ebay", true) || Appraise.skipListing(title)) continue
+                if (!Appraise.titleMatches(title, query)) continue
+                val price = firstPrice(chunk) ?: continue
+                val img = Regex("""https://i\.ebayimg\.com/images/g/[^"'\s)]+""").find(chunk)?.value
+                val free = Regex("Free (?:delivery|shipping)", RegexOption.IGNORE_CASE).containsMatchIn(chunk)
+                out += LiveListing(id, "ebay", title, "https://www.ebay.com/itm/$id", price, if (free) 0.0 else 4.47, img)
+                if (out.size >= 50) break
+            }
+        }
+        return out
+    }
+
+    private fun parseMercariHtml(html: String, query: String): List<LiveListing> {
+        if (html.isBlank()) return emptyList()
+        val seen = HashSet<String>()
+        val out = mutableListOf<LiveListing>()
+        val re = Regex("""/us/item/(m\d{8,})/?[^"']*">([\s\S]{0,1200}?)</a>""", RegexOption.IGNORE_CASE)
+        for (m in re.findAll(html)) {
+            val id = m.groupValues[1]
+            if (!seen.add(id)) continue
+            val inner = m.groupValues[2]
+            val alt = Regex("""alt="([^"]{6,240})"""").find(inner)?.groupValues?.get(1)
+            val stripped = inner.replace(Regex("<[^>]+>"), " ")
+            val title = (alt ?: stripped)
+                .replace(Regex("""\$[0-9,.]+\s*"""), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (title.isBlank() || Appraise.skipListing(title) || !Appraise.titleMatches(title, query)) continue
+            val img = Regex("""https://u-mercari-images\.mercdn\.net/[^"'\s)]+""").find(inner)?.value
+                ?: "https://u-mercari-images.mercdn.net/photos/${id}_1.jpg"
+            out += LiveListing(id, "mercari", title, "https://www.mercari.com/us/item/$id/", firstPrice(stripped), 4.49, img)
+            if (out.size >= 50) break
         }
         return out
     }

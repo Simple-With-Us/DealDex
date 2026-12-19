@@ -16,12 +16,26 @@ struct SettingsView: View {
                     } else {
                         SignedInUserView()
                     }
+                    if let note = desk.accountNote {
+                        Text(note)
+                            .font(.footnote)
+                            .foregroundStyle(
+                                note.localizedCaseInsensitiveContains("cancelled") ||
+                                note.localizedCaseInsensitiveContains("could not") ||
+                                note.localizedCaseInsensitiveContains("failed") ||
+                                note.localizedCaseInsensitiveContains("expired") ||
+                                note.localizedCaseInsensitiveContains("unavailable") ||
+                                note.localizedCaseInsensitiveContains("error")
+                                    ? Color.red
+                                    : Color.secondary
+                            )
+                    }
                 } header: {
                     Text("Account")
                 } footer: {
                     Text(desk.accountEmail.isEmpty
-                         ? "Sign in with Google, Apple, or X — the same accounts as dealdex.net.  Scan also works signed out with keys saved on this phone."
-                         : "Pull copies keys onto this phone.  After that, DealDex keeps working if the site is down.")
+                         ? "Sign in with Google, Apple, or X — the same accounts as dealdex.net.\u{00A0} Scan also works signed out with keys saved on this phone."
+                         : "Pull copies keys onto this phone.\u{00A0} After that, DealDex keeps working if the site is down.")
                 }
 
                 Section {
@@ -59,13 +73,6 @@ struct SettingsView: View {
                     Text("Keys stay on this phone.\u{00A0} DealDex talks to eBay, Mercari, TCGDex, and these price sources directly.")
                 }
 
-                if let note = desk.accountNote {
-                    Section {
-                        Text(note)
-                            .font(.footnote)
-                            .foregroundStyle(note.contains("cancelled") || note.contains("could not") || note.contains("failed") ? Color.red : Color.secondary)
-                    }
-                }
                 if let note = desk.settingsNote {
                     Section {
                         Text(note)
@@ -76,14 +83,39 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .task(id: desk.accountEmail) {
+                await refreshEbayStatus()
+            }
+        }
+    }
+
+    private func refreshEbayStatus() async {
+        guard DeskStore.signedIn else {
+            ebayConnected = false
+            ebayUsername = nil
+            return
+        }
+        do {
+            let status = try await AccountApi.fetchEbayStatus(origin: DeskStore.origin, token: DeskStore.token)
+            ebayConnected = status.connected
+            ebayUsername = status.username
+        } catch {
+            // Keep existing status quietly on transient failure.
         }
     }
 
     private func connectOrDisconnectEbay() async {
         if ebayConnected {
-            // Future: server-side disconnect endpoint.
-            ebayConnected = false
-            ebayUsername = nil
+            connectingEbay = true
+            defer { connectingEbay = false }
+            do {
+                try await AccountApi.disconnectEbay(origin: DeskStore.origin, token: DeskStore.token)
+                ebayConnected = false
+                ebayUsername = nil
+                desk.settingsNote = "eBay disconnected."
+            } catch {
+                desk.settingsNote = "Could not disconnect eBay: \(error.localizedDescription)"
+            }
             return
         }
         connectingEbay = true
@@ -212,7 +244,13 @@ enum EbayOAuth {
         if !DeskStore.token.isEmpty {
             req.setValue("Bearer \(DeskStore.token)", forHTTPHeaderField: "Authorization")
         }
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let (data, res) = try await URLSession.shared.data(for: req)
+        let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if code >= 400 {
+            let errJson = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let msg = errJson?["error"] as? String ?? "eBay OAuth start failed (HTTP \(code))."
+            throw NSError(domain: "DealDex", code: code, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
         let payload = try JSONDecoder().decode(StartResponse.self, from: data)
         guard let url = URL(string: payload.url) else {
             throw NSError(domain: "DealDex", code: 1, userInfo: [NSLocalizedDescriptionKey: "Bad consent URL"])

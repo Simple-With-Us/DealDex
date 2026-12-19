@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { auth } from "@/lib/auth/server";
+import { ensureDbReady } from "@/lib/db";
 
 /**
  * Native Apple Sign In — identity token exchange.
@@ -39,6 +40,7 @@ export const Route = createFileRoute("/api/native/apple-signin")({
         }
 
         try {
+          await ensureDbReady();
           // Build the Better Auth user payload.
           // Better Auth's Apple idToken user.name expects { firstName?, lastName? }.
           const baUser = body.user

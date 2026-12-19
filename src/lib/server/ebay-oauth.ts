@@ -31,6 +31,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { upsertUserSettings } from "./user-settings-store";
+import { getSql } from "@/lib/db";
 import { defaultServerEnv } from "./app-settings";
 
 const PROD_AUTH = "https://auth.ebay.com/oauth2/authorize";
@@ -38,10 +39,14 @@ const PROD_TOKEN = "https://api.ebay.com/identity/v1/oauth2/token";
 const SANDBOX_AUTH = "https://auth.sandbox.ebay.com/oauth2/authorize";
 const SANDBOX_TOKEN = "https://api.sandbox.ebay.com/identity/v1/oauth2/token";
 
-const SCOPES = [
-  "https://api.ebay.com/oauth/api_scope/buy.item.feed",
-  "https://api.ebay.com/oauth/api_scope/buy.order",
-];
+const DEFAULT_OAUTH_SCOPES = ["https://api.ebay.com/oauth/api_scope"];
+
+function readEbayOAuthScopes(env: Record<string, string | undefined> = defaultServerEnv()): string[] {
+  const raw = env.EBAY_OAUTH_SCOPES?.trim();
+  if (!raw) return DEFAULT_OAUTH_SCOPES;
+  const parsed = raw.split(/\s+/).filter(Boolean);
+  return parsed.length ? parsed : DEFAULT_OAUTH_SCOPES;
+}
 
 export function readEbayOAuthConfig(env: Record<string, string | undefined> = defaultServerEnv()): {
   appId: string;
@@ -92,10 +97,9 @@ function base64UrlEncode(bytes: Uint8Array): string {
 }
 
 /**
- * In-memory state map: state → { userId, codeVerifier, createdAt }.
- *
- * Single-process dev only.  Production replaces this with a redis
- * `oauth_states` table; the interface stays the same.
+ * In-memory fallback state map used when Postgres is unavailable in isolated
+ * unit tests.  Production persists states in `ebay_oauth_states` (migration
+ * 0012) so callbacks work across Vercel Serverless instances.
  */
 type OAuthState = { userId: string; codeVerifier: string; createdAt: number };
 const oauthStates = new Map<string, OAuthState>();
@@ -103,23 +107,49 @@ const STATE_TTL_MS = 10 * 60 * 1000;
 
 export function recordOAuthState(state: string, payload: OAuthState): void {
   oauthStates.set(state, payload);
-  // Sweep stale states periodically (cheap; in-memory only).
   const cutoff = Date.now() - STATE_TTL_MS;
   for (const [k, v] of oauthStates) if (v.createdAt < cutoff) oauthStates.delete(k);
 }
 
-/**
- * The user id that minted a state, without consuming it.  Used by the
- * callback route when the eBay redirect carries no resolvable session
- * (native flow): the state itself is the binding — single-use, 10-minute
- * TTL, minted only by an authenticated start call — and the callback
- * handler still consumes it and re-checks the owner before exchanging.
- */
+export async function recordOAuthStatePersisted(state: string, payload: OAuthState): Promise<void> {
+  recordOAuthState(state, payload);
+  try {
+    const sql = await getSql();
+    await sql`delete from ebay_oauth_states where expires_at <= now()`;
+    await sql`
+      insert into ebay_oauth_states (state, user_id, code_verifier, expires_at)
+      values (${state}, ${payload.userId}, ${payload.codeVerifier}, now() + ${`${STATE_TTL_MS} milliseconds`}::interval)
+    `;
+  } catch (err) {
+    console.warn(
+      "[ebay-oauth] failed to persist state in DB; using in-memory fallback:",
+      err instanceof Error ? err.name : "unknown",
+    );
+  }
+}
+
 export function peekOAuthStateUserId(state: string): string | null {
   const payload = oauthStates.get(state);
   if (!payload) return null;
   if (Date.now() - payload.createdAt > STATE_TTL_MS) return null;
   return payload.userId;
+}
+
+export async function peekOAuthStateUserIdPersisted(state: string): Promise<string | null> {
+  if (!state) return null;
+  try {
+    const sql = await getSql();
+    const rows = await sql<{ user_id: string; expired: boolean }>`
+      select user_id, (expires_at <= now()) as expired
+      from ebay_oauth_states
+      where state = ${state}
+    `;
+    const row = rows[0];
+    if (row && !row.expired) return row.user_id;
+  } catch {
+    /* fall back to in-memory map */
+  }
+  return peekOAuthStateUserId(state);
 }
 
 export function consumeOAuthState(state: string): OAuthState | null {
@@ -128,6 +158,36 @@ export function consumeOAuthState(state: string): OAuthState | null {
   oauthStates.delete(state);
   if (Date.now() - payload.createdAt > STATE_TTL_MS) return null;
   return payload;
+}
+
+export async function consumeOAuthStatePersisted(state: string): Promise<OAuthState | null> {
+  if (!state) return null;
+  try {
+    const sql = await getSql();
+    const rows = await sql<{
+      user_id: string;
+      code_verifier: string;
+      created_at: string;
+      expired: boolean;
+    }>`
+      delete from ebay_oauth_states
+      where state = ${state}
+      returning user_id, code_verifier, created_at, (expires_at <= now()) as expired
+    `;
+    const row = rows[0];
+    if (row) {
+      oauthStates.delete(state);
+      if (row.expired) return null;
+      return {
+        userId: row.user_id,
+        codeVerifier: row.code_verifier,
+        createdAt: new Date(row.created_at).getTime(),
+      };
+    }
+  } catch {
+    /* fall back to in-memory map */
+  }
+  return consumeOAuthState(state);
 }
 
 /**
@@ -158,13 +218,14 @@ export async function handleEbayOAuthStart(
   const state = generateCodeVerifier(16);
   const verifier = generateCodeVerifier(48);
   const challenge = await generateCodeChallengeS256(verifier);
-  recordOAuthState(state, { userId, codeVerifier: verifier, createdAt: Date.now() });
+  await recordOAuthStatePersisted(state, { userId, codeVerifier: verifier, createdAt: Date.now() });
 
+  const scopes = readEbayOAuthScopes(env);
   const params = new URLSearchParams({
     client_id: cfg.appId,
     response_type: "code",
     redirect_uri: cfg.redirectUri,
-    scope: SCOPES.join(" "),
+    scope: scopes.join(" "),
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -205,7 +266,7 @@ export async function handleEbayOAuthCallback(
     if (!data.code || !data.state) {
       return Response.json({ error: "missing code or state" }, { status: 400 });
     }
-    const state = consumeOAuthState(data.state);
+    const state = await consumeOAuthStatePersisted(data.state);
     if (!state) {
       return Response.json({ error: "state expired or unknown" }, { status: 400 });
     }
@@ -247,7 +308,7 @@ export async function handleEbayOAuthCallback(
     }
     const expiresIn = typeof json.expires_in === "number" ? json.expires_in : 7200;
     const expiry = new Date(Date.now() + Math.max(0, expiresIn - 300) * 1000).toISOString();
-    const scopes = typeof json.scope === "string" ? json.scope.split(" ") : SCOPES;
+    const scopes = typeof json.scope === "string" ? json.scope.split(" ") : readEbayOAuthScopes(env);
 
     await upsertUserSettings(userId, {
       ebay_refresh_token: json.refresh_token,
@@ -282,7 +343,7 @@ export async function refreshEbayAccessToken(
   const body = new URLSearchParams();
   body.set("grant_type", "refresh_token");
   body.set("refresh_token", refreshToken);
-  body.set("scope", SCOPES.join(" "));
+  body.set("scope", readEbayOAuthScopes(env).join(" "));
   const auth = Buffer.from(`${cfg.appId}:${cfg.certId}`).toString("base64");
   const res = await fetch(cfg.tokenUrl, {
     method: "POST",

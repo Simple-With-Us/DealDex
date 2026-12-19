@@ -295,7 +295,7 @@ test("Android scans on the device first and sends no keys to the website", () =>
   // onDeviceSpan argument is the parent for scan.ebay / scan.mercari hops.
   assert.match(
     market,
-    /scanOnDevice\(query, keys, sources(?:, onDeviceSpan)?\)[\s\S]{0,1500}scanViaSite\(site, query, sources\)/,
+    /scanOnDevice\(query, keys, (?:sources|requested)(?:, onDeviceSpan)?\)[\s\S]{0,1500}scanViaSite(?:Outcome)?\(site, query, (?:sources|missing)\)/,
   );
   // The site payload carries no credential of any kind.
   assert.doesNotMatch(market, /put\("keys"/);
@@ -311,7 +311,7 @@ test("iOS scans on the device first and sends no keys to the website", () => {
   const market = read("apps/ios/DealDex/Market.swift");
   assert.match(market, /\/api\/native\/scan/);
   assert.match(market, /scanViaSite/);
-  assert.match(market, /scanOnDevice\(query, keys: keys, sources: src\)[\s\S]{0,400}scanViaSite\(site, query, sources: src\)/);
+  assert.match(market, /scanOnDevice\(query, keys: keys, sources: src\)[\s\S]{0,800}scanViaSite\(site, query, sources: (?:src|missing)\)/);
   assert.doesNotMatch(market, /"keys": \[/);
   assert.doesNotMatch(market, /"justtcg": keys\.justTcg/);
   const settings = read("apps/ios/DealDex/SettingsView.swift");

@@ -40,7 +40,23 @@ enum NativeAuth {
     /// which validates it server-side and returns a DealDex session token.
     static func signInApple(origin: String) async throws -> AccountApi.Session {
         let site = Self.normalized(origin)
-        let credential = try await requestAppleCredential()
+        let credential: ASAuthorizationAppleIDCredential
+        do {
+            credential = try await requestAppleCredential()
+        } catch let err as NativeAuthError {
+            throw err
+        } catch {
+            // If the signed binary lacks the Sign in with Apple entitlement,
+            // ASAuthorizationController fails immediately with ASAuthorizationError.unknown
+            // (code 1000) without presenting a sheet.  Fall back to the web OAuth
+            // flow in ASWebAuthenticationSession so Apple Sign In still works.
+            let ns = error as NSError
+            if ns.domain == ASAuthorizationError.errorDomain,
+               ns.code == ASAuthorizationError.canceled.rawValue {
+                throw NativeAuthError.cancelled
+            }
+            return try await signIn(origin: site, provider: "apple")
+        }
         guard let tokenData = credential.identityToken,
               let identityToken = String(data: tokenData, encoding: .utf8)
         else {
@@ -145,35 +161,37 @@ enum NativeAuth {
         else {
             throw NativeAuthError.server("Website origin is not a valid URL.")
         }
-        let presenter = NativeAuthPresenter()
         let callback = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<URL, Error>) in
-            let session = ASWebAuthenticationSession(url: start, callbackURLScheme: "dealdex") { url, error in
-                heldSession = nil
-                heldPresenter = nil
-                if let error {
-                    let ns = error as NSError
-                    if ns.domain == ASWebAuthenticationSessionError.errorDomain,
-                       ns.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
-                        cont.resume(throwing: NativeAuthError.cancelled)
-                    } else {
-                        cont.resume(throwing: error)
+            Task { @MainActor in
+                let presenter = NativeAuthPresenter()
+                let session = ASWebAuthenticationSession(url: start, callbackURLScheme: "dealdex") { url, error in
+                    heldSession = nil
+                    heldPresenter = nil
+                    if let error {
+                        let ns = error as NSError
+                        if ns.domain == ASWebAuthenticationSessionError.errorDomain,
+                           ns.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                            cont.resume(throwing: NativeAuthError.cancelled)
+                        } else {
+                            cont.resume(throwing: error)
+                        }
+                        return
                     }
-                    return
+                    guard let url else {
+                        cont.resume(throwing: NativeAuthError.missingToken)
+                        return
+                    }
+                    cont.resume(returning: url)
                 }
-                guard let url else {
-                    cont.resume(throwing: NativeAuthError.missingToken)
-                    return
+                session.presentationContextProvider = presenter
+                session.prefersEphemeralWebBrowserSession = false
+                heldPresenter = presenter
+                heldSession = session
+                if !session.start() {
+                    heldSession = nil
+                    heldPresenter = nil
+                    cont.resume(throwing: NativeAuthError.server("Could not start sign-in."))
                 }
-                cont.resume(returning: url)
-            }
-            session.presentationContextProvider = presenter
-            session.prefersEphemeralWebBrowserSession = false
-            heldPresenter = presenter
-            heldSession = session
-            if !session.start() {
-                heldSession = nil
-                heldPresenter = nil
-                cont.resume(throwing: NativeAuthError.server("Could not start sign-in."))
             }
         }
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
