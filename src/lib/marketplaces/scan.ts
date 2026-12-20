@@ -1,5 +1,5 @@
 import { SCAN_SPAN, withScanSpan } from "@/lib/observability/sentry-server";
-import { defaultServerEnv } from "@/lib/server/app-settings";
+import { defaultServerEnv, initAppSettings } from "@/lib/server/app-settings";
 import { appraise } from "@/lib/tcg/appraise";
 import { eurUsd, fetchEbaySoldMedian } from "@/lib/tcg/comps";
 import { matchListing } from "@/lib/tcg/match";
@@ -134,6 +134,7 @@ export async function scanAndScore(
   notes: string[];
   errors?: string[];
 }> {
+  await initAppSettings();
   const notes: string[] = [];
   const errors: string[] = [];
   const listings: LiveListing[] = [];
