@@ -103,13 +103,19 @@ function collectMercariItemsFromJson(
         price = parseMoney(obj.price);
       }
       if (price != null && (price < 2.5 || price >= 1_000_000)) price = null;
+      // Thumbnail URLs come from untrusted remote data: only ever accept
+      // Mercari's own image host, never an arbitrary URL.
+      const mercariImage = (v: unknown): string | null =>
+        typeof v === "string" && /^https:\/\/u-mercari-images\.mercdn\.net\//i.test(v)
+          ? v
+          : null;
       let image: string | null = null;
-      if (Array.isArray(obj.thumbnails) && typeof obj.thumbnails[0] === "string") {
-        image = obj.thumbnails[0];
-      } else if (Array.isArray(obj.photos) && obj.photos[0] && typeof obj.photos[0] === "object") {
+      if (Array.isArray(obj.thumbnails)) {
+        image = mercariImage(obj.thumbnails[0]);
+      }
+      if (!image && Array.isArray(obj.photos) && obj.photos[0] && typeof obj.photos[0] === "object") {
         const p0 = obj.photos[0] as Record<string, unknown>;
-        if (typeof p0.thumbnail === "string") image = p0.thumbnail;
-        else if (typeof p0.imageUrl === "string") image = p0.imageUrl;
+        image = mercariImage(p0.thumbnail) ?? mercariImage(p0.imageUrl);
       }
       seen.add(rawId);
       out.push({

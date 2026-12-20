@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getSessionUser } from "@/lib/auth/verify.server";
 import { ensureDbReady, getSql } from "@/lib/db";
 import { CONDITIONS, GRADES, MARKETPLACES, VERDICTS } from "@/lib/tcg/types";
+import { z } from "zod";
 
 function bearer(request: Request): string | undefined {
   const h = request.headers.get("authorization") ?? "";
@@ -22,6 +23,33 @@ function money(v: unknown): number | null {
 function oneOf<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(v as T) ? (v as T) : fallback;
 }
+
+
+const MoneyInput = z.union([z.number(), z.string()]);
+
+/**
+ * Strict boundary schema for a saved-appraisal payload.  The payload is
+ * parsed before any field is read; the handler below only ever touches
+ * `parsed.data`, never the raw request body.
+ */
+const SavedAppraisalSchema = z.strictObject({
+  id: z.string().optional(),
+  listingUrl: z.string().optional(),
+  marketplace: z.enum(MARKETPLACES).optional(),
+  listingTitle: z.string().optional(),
+  listingPrice: MoneyInput.optional(),
+  shipping: MoneyInput.optional(),
+  condition: z.enum(CONDITIONS).optional(),
+  grade: z.enum(GRADES).optional(),
+  finish: z.string().nullable().optional(),
+  cardId: z.string().optional(),
+  cardName: z.string().optional(),
+  setName: z.string().optional(),
+  marketPrice: MoneyInput.nullable().optional(),
+  allIn: MoneyInput.nullable().optional(),
+  spread: MoneyInput.nullable().optional(),
+  verdict: z.enum(VERDICTS).optional(),
+});
 
 type DbRow = {
   id: string;
@@ -86,29 +114,34 @@ export const Route = createFileRoute("/api/native/saved")({
         await ensureDbReady();
         const user = await getSessionUser(bearer(request));
         if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
-        let raw: Record<string, unknown>;
+        let raw: unknown;
         try {
-          raw = (await request.json()) as Record<string, unknown>;
+          raw = await request.json();
         } catch {
           return Response.json({ error: "invalid payload" }, { status: 400 });
         }
-        const id = text(raw.id, 80) || randomUUID();
-        const url = text(raw.listingUrl, 500);
-        const marketplace = oneOf(raw.marketplace, MARKETPLACES, "other");
-        const listingTitle = text(raw.listingTitle, 240);
+        const parsed = SavedAppraisalSchema.safeParse(raw);
+        if (!parsed.success) {
+          return Response.json({ error: "invalid payload" }, { status: 400 });
+        }
+        const data = parsed.data;
+        const id = text(data.id, 80) || randomUUID();
+        const url = text(data.listingUrl, 500);
+        const marketplace = oneOf(data.marketplace, MARKETPLACES, "other");
+        const listingTitle = text(data.listingTitle, 240);
         const listingUrl = /^https?:\/\//i.test(url) ? url : null;
-        const listingPrice = money(raw.listingPrice) ?? 0;
-        const shipping = money(raw.shipping) ?? 0;
-        const condition = oneOf(raw.condition, CONDITIONS, "NM");
-        const grade = oneOf(raw.grade, GRADES, "raw");
-        const finish = text(raw.finish, 60) || null;
-        const cardId = text(raw.cardId, 80);
-        const cardName = text(raw.cardName, 120);
-        const setName = text(raw.setName, 120);
-        const marketPrice = money(raw.marketPrice);
-        const allIn = money(raw.allIn);
-        const spread = money(raw.spread);
-        const verdict = oneOf(raw.verdict, VERDICTS, "fair");
+        const listingPrice = money(data.listingPrice) ?? 0;
+        const shipping = money(data.shipping) ?? 0;
+        const condition = oneOf(data.condition, CONDITIONS, "NM");
+        const grade = oneOf(data.grade, GRADES, "raw");
+        const finish = text(data.finish, 60) || null;
+        const cardId = text(data.cardId, 80);
+        const cardName = text(data.cardName, 120);
+        const setName = text(data.setName, 120);
+        const marketPrice = money(data.marketPrice);
+        const allIn = money(data.allIn);
+        const spread = money(data.spread);
+        const verdict = oneOf(data.verdict, VERDICTS, "fair");
 
         const sql = await getSql();
         await sql`

@@ -7,6 +7,7 @@ import {
   upsertAlertRule,
 } from "@/lib/server/alert-rules-store";
 import {
+  AlertRuleSchema,
   alertRuleClientToRow,
   alertRuleRowToClient,
   normalizeAlertRule,
@@ -38,7 +39,11 @@ export const Route = createFileRoute("/api/native/alerts")({
         } catch {
           return Response.json({ error: "invalid payload" }, { status: 400 });
         }
-        const rule = normalizeAlertRule(raw);
+        const parsed = AlertRuleSchema.safeParse(raw);
+        if (!parsed.success) {
+          return Response.json({ error: "invalid payload" }, { status: 400 });
+        }
+        const rule = normalizeAlertRule(parsed.data);
         await upsertAlertRule(alertRuleClientToRow(user.id, rule));
         return Response.json({ ok: true, rule });
       },

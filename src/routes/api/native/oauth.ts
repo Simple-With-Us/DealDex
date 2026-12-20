@@ -133,7 +133,6 @@ export const Route = createFileRoute("/api/native/oauth")({
           console.error(
             "[native/oauth] DB bootstrap failed:",
             err instanceof Error ? err.name : "unknown",
-            err instanceof Error ? err.message : "",
           );
           return nativeRedirect({ error: "sign_in_unavailable" });
         }
@@ -207,7 +206,6 @@ export const Route = createFileRoute("/api/native/oauth")({
           console.error(
             "[native/oauth] storePendingAuth failed:",
             err instanceof Error ? err.name : "unknown",
-            err instanceof Error ? err.message : "",
           );
           return nativeRedirect({ error: "sign_in_unavailable" });
         }
@@ -241,12 +239,11 @@ export const Route = createFileRoute("/api/native/oauth")({
           }
           return new Response(null, { status: 302, headers });
         } catch (err) {
-          const message = err instanceof Error ? err.message : "oauth_init_threw";
           console.error(
             `[native/oauth] signInSocial threw provider=${providerId}:`,
             err instanceof Error ? err.name : "unknown",
           );
-          return nativeRedirect({ error: message });
+          return nativeRedirect({ error: "oauth_init_threw" });
         }
       },
     },

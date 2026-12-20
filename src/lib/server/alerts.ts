@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import type { ScanSource } from "@/lib/marketplaces/types";
 import type { Verdict } from "@/lib/tcg/types";
 import {
@@ -211,8 +212,53 @@ function cleanAutoBuyInput(value: unknown): AutoBuyConfig {
   };
 }
 
+
+const AlertRuleChannelsSchema = z.strictObject({
+  native: z.boolean().optional(),
+  email: z.boolean().optional(),
+  sms: z.boolean().optional(),
+  pushover: z.boolean().optional(),
+});
+
+const AutoBuySchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
+  maxPriceCents: z.number().optional(),
+  minSpread: z.number().optional(),
+  maxMonthlyCents: z.number().optional(),
+  maxDailyCents: z.number().optional(),
+  coolHours: z.number().optional(),
+  marketplace: z.literal("ebay").optional(),
+  buyerTimezone: z.string().optional(),
+});
+
+/**
+ * Strict boundary schema for an alert rule arriving from a client.  Every
+ * inbound payload is parsed with this before it reaches persistence; only
+ * `parsed.data` is passed downstream (into `normalizeAlertRule`, which fills
+ * defaults and clamps lengths on already-typed values).
+ */
+export const AlertRuleSchema = z.strictObject({
+  id: z.string().optional(),
+  enabled: z.boolean().optional(),
+  name: z.string().optional(),
+  keyword: z.string().optional(),
+  marketplaces: z.array(z.enum(["ebay", "mercari"])).optional(),
+  verdicts: z.array(z.enum(["steal", "good", "fair", "high", "avoid"])).optional(),
+  minSpread: z.number().nullable().optional(),
+  maxPrice: z.number().nullable().optional(),
+  condition: z.enum(["any", "raw", "graded"]).optional(),
+  channels: AlertRuleChannelsSchema.optional(),
+  email: z.string().optional(),
+  phone: z.string().optional(),
+  pushoverUser: z.string().optional(),
+  pushoverToken: z.string().optional(),
+  autoBuy: AutoBuySchema.optional(),
+});
+
 export function normalizeAlertRule(raw: unknown): AlertRule {
-  const v = (raw ?? {}) as Record<string, unknown>;
+  const parsed = AlertRuleSchema.safeParse(raw ?? {});
+  const v = (parsed.success ? { ...parsed.data } : {}) as Record<string, unknown>;
   const marketplaces: ScanSource[] = Array.isArray(v.marketplaces)
     ? v.marketplaces.filter((m): m is ScanSource => m === "ebay" || m === "mercari")
     : ["ebay", "mercari"];
@@ -303,7 +349,11 @@ export const listUserAlertRules = createServerFn({ method: "GET" })
 
 export const syncUserAlertRule = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { rule: AlertRule }) => ({ rule: normalizeAlertRule(input?.rule) }))
+  .validator((input: { rule: unknown }) => {
+    const parsed = AlertRuleSchema.safeParse(input?.rule);
+    if (!parsed.success) throw new Error("invalid alert rule payload");
+    return { rule: normalizeAlertRule(parsed.data) };
+  })
   .handler(async ({ context, data }) => {
     await upsertAlertRule(alertRuleClientToRow(context.userId, data.rule));
     return { ok: true as const, id: data.rule.id };

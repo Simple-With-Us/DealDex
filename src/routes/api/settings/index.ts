@@ -12,6 +12,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { requireUserId } from "@/lib/auth/verify.server";
 import { ensureDbReady } from "@/lib/db";
 import { loadUserSettings, upsertUserSettings } from "@/lib/server/user-settings-store";
+import { z } from "zod";
 
 type SettingsView = {
   ebay_connected: boolean;
@@ -55,6 +56,19 @@ function viewOf(s: Awaited<ReturnType<typeof loadUserSettings>>): SettingsView {
   };
 }
 
+
+/**
+ * Strict boundary schema for a settings patch.  The PUT handler parses the
+ * body with this before reading any field and only uses `parsed.data`.
+ */
+const SettingsPatchSchema = z.strictObject({
+  disconnect_ebay: z.boolean().optional(),
+  proxy_url_override: z.string().nullable().optional(),
+  email_address: z.string().nullable().optional(),
+  sms_e164: z.string().nullable().optional(),
+  sms_provider: z.string().nullable().optional(),
+});
+
 function bearer(request: Request): string | undefined {
   const h = request.headers.get("authorization") ?? "";
   const m = /^Bearer\s+(.+)$/i.exec(h);
@@ -89,7 +103,12 @@ export const Route = createFileRoute("/api/settings/")({
       PUT: async ({ request }) => {
         const userId = await resolveUser(request);
         if (userId instanceof Response) return userId;
-        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const rawBody: unknown = await request.json().catch(() => null);
+        const parsedBody = SettingsPatchSchema.safeParse(rawBody);
+        if (!parsedBody.success) {
+          return Response.json({ error: "invalid payload" }, { status: 400 });
+        }
+        const body = parsedBody.data;
         // Only allow non-secret fields; refresh tokens + pushover creds are
         // vendor-set only.  `disconnect_ebay: true` clears the stored link.
         const patch: Parameters<typeof upsertUserSettings>[1] = {};

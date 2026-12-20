@@ -148,7 +148,13 @@ enum DeskStore {
             var copy = newValue
             let token = copy.channels.pushoverToken
             SecureStore.write("pushover_token", token)
-            copy.channels.pushoverToken = ""
+            // Only drop the token from the persisted rule once the Keychain
+            // copy is verified by reading it back — the same read-back check
+            // migrateLegacyDefaults uses.  If the write failed, keep the
+            // existing binding so the rule does not lose its usable token.
+            if SecureStore.read("pushover_token") == token {
+                copy.channels.pushoverToken = ""
+            }
             if let data = try? JSONEncoder().encode(copy) {
                 d.set(data, forKey: "dealdex.alertRule")
             }

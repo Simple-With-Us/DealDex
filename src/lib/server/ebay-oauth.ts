@@ -29,6 +29,7 @@
  * automatically when the user has signed in once).
  */
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { upsertUserSettings } from "./user-settings-store";
 import { getSql } from "@/lib/db";
@@ -324,12 +325,18 @@ export async function handleEbayOAuthCallback(
   }
 }
 
+const CallbackInputSchema = z.strictObject({
+  code: z.string().optional(),
+  state: z.string().optional(),
+});
+
 export const callbackEbayOAuth = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: CallbackInput = {}) => ({
-    code: typeof input.code === "string" ? input.code : "",
-    state: typeof input.state === "string" ? input.state : "",
-  }))
+  .validator((input: CallbackInput = {}) => {
+    const parsed = CallbackInputSchema.safeParse(input ?? {});
+    const data = parsed.success ? parsed.data : {};
+    return { code: data.code ?? "", state: data.state ?? "" };
+  })
   .handler(async ({ data, context }) => handleEbayOAuthCallback(data, currentUserId(context)));
 
 /**

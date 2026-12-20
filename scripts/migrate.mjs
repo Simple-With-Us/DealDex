@@ -15,7 +15,6 @@ import { dirname, join } from "node:path";
 import pg from "pg";
 import { listSecretsRaw, loginUniversalAuth } from "./infisical-fetch.mjs";
 
-const DEALDEX_INFISICAL_PROJECT_ID = "6d50da37-5fb9-4c5b-bcf0-085ac29c1705";
 const DEALDEX_INFISICAL_ENV = "prod";
 
 async function resolveDatabaseUrl(env = process.env) {
@@ -37,7 +36,13 @@ async function resolveDatabaseUrl(env = process.env) {
   const siteUrl = (env.INFISICAL_SITE_URL || "https://app.infisical.com")
     .trim()
     .replace(/\/+$/, "");
-  const projectId = (env.INFISICAL_PROJECT_ID || DEALDEX_INFISICAL_PROJECT_ID).trim();
+  const projectId = (env.INFISICAL_PROJECT_ID || "").trim();
+  if (!projectId) {
+    console.warn(
+      "[migrate] INFISICAL_PROJECT_ID is not set — cannot look up DATABASE_URL in Infisical.",
+    );
+    return "";
+  }
   try {
     const token = await loginUniversalAuth({ siteUrl, clientId, clientSecret });
     const secrets = await listSecretsRaw({
@@ -49,7 +54,7 @@ async function resolveDatabaseUrl(env = process.env) {
     });
     return secrets.get("DATABASE_URL")?.trim() || "";
   } catch (err) {
-    const reason = err instanceof Error ? err.message : "unknown error";
+    const reason = err instanceof Error ? err.name : "unknown error";
     console.warn(`[migrate] Infisical DATABASE_URL lookup failed (${reason}).`);
     return "";
   }
