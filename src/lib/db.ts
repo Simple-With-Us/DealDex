@@ -68,17 +68,17 @@ const NEON_MIGRATE_LOCK_ID = 748291043;
  */
 async function loadMigrationFiles(): Promise<Array<[name: string, text: string]>> {
   let migrations: Record<string, string> = {};
-  if (typeof (import.meta as { glob?: unknown }).glob === "function") {
-    migrations = (
-      import.meta as unknown as {
-        glob: (pattern: string, options?: Record<string, unknown>) => Record<string, string>;
-      }
-    ).glob("/migrations/*.sql", {
+  try {
+    // Call literal `import.meta.glob` directly (never guard with `typeof import.meta.glob === "function"`):
+    // Vite replaces the call with the inlined SQL map at build time, while a `typeof` check
+    // survives into the Vercel Node bundle and evaluates to `false` at runtime.
+    // Plain Node.js tests fall into `catch` and read `migrations/*.sql` from disk.
+    migrations = import.meta.glob("/migrations/*.sql", {
       query: "?raw",
       import: "default",
       eager: true,
-    });
-  } else {
+    }) as Record<string, string>;
+  } catch {
     const { readdirSync, readFileSync } = await import("node:fs");
     const { resolve, join } = await import("node:path");
     const migrationsDir = resolve(process.cwd(), "migrations");
@@ -91,9 +91,15 @@ async function loadMigrationFiles(): Promise<Array<[name: string, text: string]>
       // Ignored if migrations dir does not exist in working directory.
     }
   }
-  return Object.entries(migrations)
+  const entries = Object.entries(migrations)
     .map(([path, text]): [string, string] => [path.split("/").pop() as string, text])
     .sort(([a], [b]) => a.localeCompare(b));
+  if (entries.length === 0) {
+    console.error(
+      "[db] No migration files loaded — check Vite glob bundling or migrations/ directory.",
+    );
+  }
+  return entries;
 }
 
 async function applyNeonMigrations(pool: import("pg").Pool): Promise<void> {
