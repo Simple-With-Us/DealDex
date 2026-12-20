@@ -196,6 +196,10 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
         // meant saveRule (which moves the edited rule to the end) persisted
         // another rule's token and discarded the one just typed.
         for (rule in rules) prefs.setPushoverTokenFor(rule.id, rule.channels.pushoverToken)
+        // Per-rule storage is now the source of truth: clear the legacy shared
+        // key so a token the user removed cannot be resurrected by the
+        // loadRules legacy fallback on the next launch.
+        prefs.pushoverToken = 
         val arr = JSONArray()
         for (rule in rules) {
             val o = JSONObject()
