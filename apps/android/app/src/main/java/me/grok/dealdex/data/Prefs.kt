@@ -170,6 +170,14 @@ class Prefs(private val ctx: Context) {
         get() = secret("pushover_token")
         set(v) = setSecret("pushover_token", v)
 
+    /** Per-rule Pushover token, keyed by rule ID so one rule's token can never overwrite another rule's. */
+    fun pushoverTokenFor(ruleId: String): String = secret(pushoverTokenKey(ruleId))
+
+    fun setPushoverTokenFor(ruleId: String, v: String) = setSecret(pushoverTokenKey(ruleId), v)
+
+    private fun pushoverTokenKey(ruleId: String): String =
+        "pushover_token_" + ruleId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+
     fun signedIn() = token.isNotBlank()
 
     private companion object {

@@ -17,10 +17,19 @@ final class DeskModel: ObservableObject {
             if !token.isEmpty {
                 let snapshot = rule
                 let src = sources
-                Task { await AccountApi.syncAlertRule(origin: origin, token: token, rule: snapshot, sources: src) }
+                // Debounce: bound fields mutate `rule` per keystroke, and an
+                // un-debounced PUT per mutation races itself.  Cancel the
+                // pending sync and coalesce edits into one in-flight task.
+                ruleSyncTask?.cancel()
+                ruleSyncTask = Task {
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    if Task.isCancelled { return }
+                    await AccountApi.syncAlertRule(origin: origin, token: token, rule: snapshot, sources: src)
+                }
             }
         }
     }
+    private var ruleSyncTask: Task<Void, Never>?
     @Published var verdictFilter = "any"
     @Published var priceCap = "any"
     @Published var condition = "any"

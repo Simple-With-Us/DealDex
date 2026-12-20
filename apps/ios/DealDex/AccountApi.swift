@@ -143,15 +143,16 @@ enum AccountApi {
             "marketplace": item.marketplace,
             "listingTitle": item.listingTitle,
             "listingPrice": item.listingPrice,
-            "shipping": 0,
+            "shipping": item.shipping ?? 0,
             "condition": item.condition,
             "grade": item.grade,
             "cardId": item.cardId,
             "cardName": item.cardName,
             "setName": item.setName,
-            "allIn": item.listingPrice,
+            "allIn": item.listingPrice + (item.shipping ?? 0),
             "verdict": item.verdict,
         ]
+        if let u = item.listingUrl, !u.isEmpty { payload["listingUrl"] = u }
         if let v = item.marketPrice { payload["marketPrice"] = v }
         if let v = item.spread { payload["spread"] = v }
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)

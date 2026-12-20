@@ -334,8 +334,8 @@ export const callbackEbayOAuth = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: CallbackInput = {}) => {
     const parsed = CallbackInputSchema.safeParse(input ?? {});
-    const data = parsed.success ? parsed.data : {};
-    return { code: data.code ?? "", state: data.state ?? "" };
+    if (!parsed.success) throw new Error("invalid ebay oauth callback payload");
+    return { code: parsed.data.code ?? "", state: parsed.data.state ?? "" };
   })
   .handler(async ({ data, context }) => handleEbayOAuthCallback(data, currentUserId(context)));
 

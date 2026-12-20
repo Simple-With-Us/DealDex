@@ -308,7 +308,10 @@ export function alertRuleRowToClient(row: AlertRuleRow): AlertRule {
     email: row.email ?? "",
     phone: row.phone ?? "",
     pushoverUser: row.pushover_user ?? "",
-    pushoverToken: row.pushover_token ?? "",
+    // Never return the stored Pushover credential to a client.  Clients keep
+    // the token in local secure storage and send it on sync; a sync that
+    // sends an empty token preserves the stored one (see syncUserAlertRule).
+    pushoverToken: "",
     autoBuy: cleanAutoBuyInput(row.auto_buy),
   };
 }
@@ -354,13 +357,23 @@ export const syncUserAlertRule = createServerFn({ method: "POST" })
     return { rule: normalizeAlertRule(parsed.data) };
   })
   .handler(async ({ context, data }) => {
+    if (!data.rule.pushoverToken) {
+      const existing = (await loadUserAlertRules(context.userId)).find((r) => r.id === data.rule.id);
+      if (existing?.pushover_token) data.rule.pushoverToken = existing.pushover_token;
+    }
     await upsertAlertRule(alertRuleClientToRow(context.userId, data.rule));
     return { ok: true as const, id: data.rule.id };
   });
 
+const RemoveAlertRuleSchema = z.strictObject({ id: z.string().min(1).max(80) });
+
 export const removeUserAlertRule = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { id: string }) => ({ id: str(input?.id, 80) }))
+  .validator((input: { id: string }) => {
+    const parsed = RemoveAlertRuleSchema.safeParse(input ?? {});
+    if (!parsed.success) throw new Error("invalid alert rule id payload");
+    return { id: parsed.data.id };
+  })
   .handler(async ({ context, data }) => {
     if (!data.id) return { ok: false as const };
     await deleteAlertRule(context.userId, data.id);

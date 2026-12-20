@@ -92,6 +92,8 @@ struct SavedAppraisal: Identifiable, Codable, Hashable {
     var marketplace: String
     var listingTitle: String
     var listingPrice: Double
+    var listingUrl: String?
+    var shipping: Double?
     var marketPrice: Double?
     var spread: Double?
     var verdict: String

@@ -31,12 +31,19 @@ function AlertsPage() {
     let live = true;
     listUserAlertRules()
       .then((remote) => {
-        if (!live || !remote.length) return;
+        if (!live) return;
         const local = loadRules();
         const byId = new Map<string, AlertRule>();
         for (const r of remote) byId.set(r.id, r);
         for (const r of local) {
-          if (!byId.has(r.id)) {
+          const existing = byId.get(r.id);
+          if (!existing) {
+            byId.set(r.id, r);
+            void syncUserAlertRule({ data: { rule: r } }).catch(() => undefined);
+          } else if (JSON.stringify(existing) !== JSON.stringify(r)) {
+            // Same ID on both sides but the local copy changed: upload the
+            // local copy and keep it, instead of letting saveRules(merged)
+            // overwrite the edit with the stale server copy.
             byId.set(r.id, r);
             void syncUserAlertRule({ data: { rule: r } }).catch(() => undefined);
           }

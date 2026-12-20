@@ -101,6 +101,8 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
                             marketplace = o.optString("marketplace"),
                             listingTitle = o.optString("listingTitle"),
                             listingPrice = o.optDouble("listingPrice", 0.0),
+                            listingUrl = o.optString("listingUrl", ""),
+                            shipping = o.optDouble("shipping", 0.0),
                             marketPrice = if (o.isNull("marketPrice")) null else o.optDouble("marketPrice"),
                             spread = if (o.isNull("spread")) null else o.optDouble("spread"),
                             verdict = o.optString("verdict", "fair"),
@@ -127,6 +129,8 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
                 .put("marketplace", item.marketplace)
                 .put("listingTitle", item.listingTitle)
                 .put("listingPrice", item.listingPrice)
+                .put("listingUrl", item.listingUrl)
+                .put("shipping", item.shipping)
                 .put("verdict", item.verdict)
                 .put("condition", item.condition)
                 .put("grade", item.grade)
@@ -143,7 +147,9 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
         val fallback = listOf(AlertRule("default", "Steals under $100"))
         val raw = prefs.rulesJson
         if (raw.isBlank()) return fallback
-        val token = prefs.pushoverToken
+        // Legacy installs stored one shared token that belonged to the rule at
+        // position 0; it is only used as the fallback for that first rule.
+        val legacyToken = prefs.pushoverToken
         return runCatching {
             val arr = JSONArray(raw)
             val parsed = buildList {
@@ -164,7 +170,8 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
                                 smsToggle = false,
                                 pushoverToggle = ch.optBoolean("pushoverToggle", false),
                                 pushoverUser = ch.optString("pushoverUser", ""),
-                                pushoverToken = if (i == 0) token else "",
+                                pushoverToken = prefs.pushoverTokenFor(o.optString("id", "default"))
+                                    .ifEmpty { if (i == 0) legacyToken else "" },
                             ),
                             autoBuy = me.grok.dealdex.data.AutoBuyConfig(
                                 enabled = ab.optBoolean("enabled", false),
@@ -185,7 +192,10 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun persistRules(rules: List<AlertRule>) {
-        rules.firstOrNull()?.let { prefs.pushoverToken = it.channels.pushoverToken }
+        // Store each rule's token under its own ID: keying by list position
+        // meant saveRule (which moves the edited rule to the end) persisted
+        // another rule's token and discarded the one just typed.
+        for (rule in rules) prefs.setPushoverTokenFor(rule.id, rule.channels.pushoverToken)
         val arr = JSONArray()
         for (rule in rules) {
             val o = JSONObject()
