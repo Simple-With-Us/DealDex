@@ -358,7 +358,9 @@ export const syncUserAlertRule = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     if (!data.rule.pushoverToken) {
-      const existing = (await loadUserAlertRules(context.userId)).find((r) => r.id === data.rule.id);
+      const existing = (await loadUserAlertRules(context.userId)).find(
+        (r) => r.id === data.rule.id,
+      );
       if (existing?.pushover_token) data.rule.pushoverToken = existing.pushover_token;
     }
     await upsertAlertRule(alertRuleClientToRow(context.userId, data.rule));
