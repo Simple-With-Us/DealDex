@@ -72,7 +72,7 @@ struct AlertChannels: Codable, Hashable {
     var pushoverToken: String = ""
 }
 
-struct AlertRule: Identifiable, Hashable {
+struct AlertRule: Identifiable, Codable, Hashable {
     var id: String
     var name: String
     var enabled: Bool = true
@@ -92,6 +92,8 @@ struct SavedAppraisal: Identifiable, Codable, Hashable {
     var marketplace: String
     var listingTitle: String
     var listingPrice: Double
+    var listingUrl: String?
+    var shipping: Double?
     var marketPrice: Double?
     var spread: Double?
     var verdict: String

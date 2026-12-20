@@ -84,25 +84,85 @@ export interface SettingDef {
  */
 export const SETTING_DEFS: SettingDef[] = [
   // -- Secrets ------------------------------------------------------------
-  { name: "DATABASE_URL", kind: "secret", blurb: "Postgres connection string.  Unset → embedded PGLite (dev/preview)." },
-  { name: "BETTER_AUTH_SECRET", kind: "secret", blurb: "Better Auth signing secret.  Unset → per-process preview secret." },
-  { name: "SCAN_RUNNER_TOKEN", kind: "secret", blurb: "Bearer token gating /api/alerts/run and the admin settings surface." },
-  { name: "PROXY_URL_LIST", kind: "secret", blurb: "Comma-separated rotating-proxy URLs for the scan fallback chain." },
+  {
+    name: "DATABASE_URL",
+    kind: "secret",
+    blurb: "Postgres connection string.  Unset → embedded PGLite (dev/preview).",
+  },
+  {
+    name: "BETTER_AUTH_SECRET",
+    kind: "secret",
+    blurb: "Better Auth signing secret.  Unset → per-process preview secret.",
+  },
+  {
+    name: "SCAN_RUNNER_TOKEN",
+    kind: "secret",
+    blurb: "Bearer token gating /api/alerts/run and the admin settings surface.",
+  },
+  {
+    name: "PROXY_URL_LIST",
+    kind: "secret",
+    blurb: "Comma-separated rotating-proxy URLs for the scan fallback chain.",
+  },
   { name: "GOOGLE_CLIENT_ID", kind: "secret", blurb: "Google OAuth client id for sign-in." },
-  { name: "GOOGLE_CLIENT_SECRET", kind: "secret", blurb: "Google OAuth client secret for sign-in." },
+  {
+    name: "GOOGLE_CLIENT_SECRET",
+    kind: "secret",
+    blurb: "Google OAuth client secret for sign-in.",
+  },
   { name: "DD_WEB_GOOGLE_ID", kind: "secret", blurb: "Google OAuth client id (DD_WEB alias)." },
-  { name: "DD_WEB_GOOGLE_SECRET", kind: "secret", blurb: "Google OAuth client secret (DD_WEB alias)." },
-  { name: "DEALDEX_GOOGLE_CLIENT_ID", kind: "secret", blurb: "Google OAuth client id (DEALDEX_ alias)." },
-  { name: "DEALDEX_GOOGLE_CLIENT_SECRET", kind: "secret", blurb: "Google OAuth client secret (DEALDEX_ alias)." },
-  { name: "DEALDEX_WEB_GOOGLE_ID", kind: "secret", blurb: "Google OAuth client id (DEALDEX_WEB alias)." },
-  { name: "DEALDEX_WEB_GOOGLE_SECRET", kind: "secret", blurb: "Google OAuth client secret (DEALDEX_WEB alias)." },
+  {
+    name: "DD_WEB_GOOGLE_SECRET",
+    kind: "secret",
+    blurb: "Google OAuth client secret (DD_WEB alias).",
+  },
+  {
+    name: "DEALDEX_GOOGLE_CLIENT_ID",
+    kind: "secret",
+    blurb: "Google OAuth client id (DEALDEX_ alias).",
+  },
+  {
+    name: "DEALDEX_GOOGLE_CLIENT_SECRET",
+    kind: "secret",
+    blurb: "Google OAuth client secret (DEALDEX_ alias).",
+  },
+  {
+    name: "DEALDEX_WEB_GOOGLE_ID",
+    kind: "secret",
+    blurb: "Google OAuth client id (DEALDEX_WEB alias).",
+  },
+  {
+    name: "DEALDEX_WEB_GOOGLE_SECRET",
+    kind: "secret",
+    blurb: "Google OAuth client secret (DEALDEX_WEB alias).",
+  },
   { name: "APPLE_CLIENT_ID", kind: "secret", blurb: "Apple Services ID for Sign in with Apple." },
-  { name: "APPLE_CLIENT_SECRET", kind: "secret", blurb: "Pre-generated Apple client_secret JWT (alternative to raw-key components)." },
-  { name: "APPLE_TEAM_ID", kind: "secret", blurb: "Apple Developer team id (for client_secret JWT generation)." },
-  { name: "APPLE_KEY_ID", kind: "secret", blurb: "Apple Sign in with Apple key id (for client_secret JWT generation)." },
-  { name: "APPLE_PRIVATE_KEY", kind: "secret", blurb: "Apple .p8 private key content (for client_secret JWT generation)." },
+  {
+    name: "APPLE_CLIENT_SECRET",
+    kind: "secret",
+    blurb: "Pre-generated Apple client_secret JWT (alternative to raw-key components).",
+  },
+  {
+    name: "APPLE_TEAM_ID",
+    kind: "secret",
+    blurb: "Apple Developer team id (for client_secret JWT generation).",
+  },
+  {
+    name: "APPLE_KEY_ID",
+    kind: "secret",
+    blurb: "Apple Sign in with Apple key id (for client_secret JWT generation).",
+  },
+  {
+    name: "APPLE_PRIVATE_KEY",
+    kind: "secret",
+    blurb: "Apple .p8 private key content (for client_secret JWT generation).",
+  },
   { name: "DEALDEX_APPLE_CLIENT_ID", kind: "secret", blurb: "Apple Services ID (DEALDEX_ alias)." },
-  { name: "DEALDEX_APPLE_CLIENT_SECRET", kind: "secret", blurb: "Pre-generated Apple JWT (DEALDEX_ alias)." },
+  {
+    name: "DEALDEX_APPLE_CLIENT_SECRET",
+    kind: "secret",
+    blurb: "Pre-generated Apple JWT (DEALDEX_ alias).",
+  },
   { name: "DEALDEX_APPLE_TEAM_ID", kind: "secret", blurb: "Apple team id (DEALDEX_ alias)." },
   { name: "DEALDEX_APPLE_KEY_ID", kind: "secret", blurb: "Apple key id (DEALDEX_ alias)." },
   { name: "DEALDEX_APPLE_PRIVATE_KEY", kind: "secret", blurb: "Apple .p8 key (DEALDEX_ alias)." },
@@ -112,32 +172,129 @@ export const SETTING_DEFS: SettingDef[] = [
   { name: "DD_APPLE_KEY_ID", kind: "secret", blurb: "Apple key id (DD_ alias)." },
   { name: "DD_APPLE_PRIVATE_KEY", kind: "secret", blurb: "Apple .p8 key (DD_ alias)." },
   { name: "TWITTER_CLIENT_ID", kind: "secret", blurb: "X/Twitter OAuth 2 client id for sign-in." },
-  { name: "TWITTER_CLIENT_SECRET", kind: "secret", blurb: "X/Twitter OAuth 2 client secret for sign-in." },
+  {
+    name: "TWITTER_CLIENT_SECRET",
+    kind: "secret",
+    blurb: "X/Twitter OAuth 2 client secret for sign-in.",
+  },
   { name: "X_CLIENT_ID", kind: "secret", blurb: "X/Twitter OAuth 2 client id (X_ alias)." },
   { name: "X_CLIENT_SECRET", kind: "secret", blurb: "X/Twitter OAuth 2 client secret (X_ alias)." },
-  { name: "DEALDEX_X_CLIENT_ID", kind: "secret", blurb: "X/Twitter OAuth 2 client id (DEALDEX_ alias)." },
-  { name: "DEALDEX_X_CLIENT_SECRET", kind: "secret", blurb: "X/Twitter OAuth 2 client secret (DEALDEX_ alias)." },
+  {
+    name: "DEALDEX_X_CLIENT_ID",
+    kind: "secret",
+    blurb: "X/Twitter OAuth 2 client id (DEALDEX_ alias).",
+  },
+  {
+    name: "DEALDEX_X_CLIENT_SECRET",
+    kind: "secret",
+    blurb: "X/Twitter OAuth 2 client secret (DEALDEX_ alias).",
+  },
   { name: "DD_X_CLIENT_ID", kind: "secret", blurb: "X/Twitter OAuth 2 client id (DD_ alias)." },
-  { name: "DD_X_CLIENT_SECRET", kind: "secret", blurb: "X/Twitter OAuth 2 client secret (DD_ alias)." },
-  { name: "EBAY_APP_ID", kind: "secret", blurb: "eBay Developers app id (server-side website scan OAuth)." },
-  { name: "EBAY_CERT_ID", kind: "secret", blurb: "eBay Developers cert id (server-side website scan OAuth)." },
+  {
+    name: "DD_X_CLIENT_SECRET",
+    kind: "secret",
+    blurb: "X/Twitter OAuth 2 client secret (DD_ alias).",
+  },
+  {
+    name: "EBAY_APP_ID",
+    kind: "secret",
+    blurb: "eBay Developers app id (server-side website scan OAuth).",
+  },
+  {
+    name: "EBAY_CERT_ID",
+    kind: "secret",
+    blurb: "eBay Developers cert id (server-side website scan OAuth).",
+  },
   // -- Env config ---------------------------------------------------------
-  { name: "BETTER_AUTH_URL", kind: "env", blurb: "Public origin for Better Auth (deployed).  Unset → per-request dynamic base URL." },
-  { name: "EBAY_REDIRECT_URI", kind: "env", blurb: "eBay OAuth redirect URI registered on the eBay app." },
-  { name: "EBAY_ENV", kind: "env", default: "production", blurb: "eBay environment: production or sandbox." },
+  {
+    name: "BETTER_AUTH_URL",
+    kind: "env",
+    blurb: "Public origin for Better Auth (deployed).  Unset → per-request dynamic base URL.",
+  },
+  {
+    name: "EBAY_REDIRECT_URI",
+    kind: "env",
+    blurb: "eBay OAuth redirect URI registered on the eBay app.",
+  },
+  {
+    name: "EBAY_OAUTH_SCOPES",
+    kind: "env",
+    default: "https://api.ebay.com/oauth/api_scope",
+    blurb: "Space-separated eBay user OAuth scopes requested during Connect eBay.",
+  },
+  {
+    name: "EBAY_ENV",
+    kind: "env",
+    default: "production",
+    blurb: "eBay environment: production or sandbox.",
+  },
   { name: "SENTRY_DSN", kind: "env", blurb: "Sentry DSN for server error reporting." },
-  { name: "SENTRY_ENV", kind: "env", blurb: "Sentry environment label.  Falls back to VERCEL_ENV / NODE_ENV." },
-  { name: "SENTRY_TRACES_SAMPLE_RATE", kind: "env", default: "0.2", blurb: "Sentry traces sample rate, 0–1." },
+  {
+    name: "SENTRY_ENV",
+    kind: "env",
+    blurb: "Sentry environment label.  Falls back to VERCEL_ENV / NODE_ENV.",
+  },
+  {
+    name: "SENTRY_TRACES_SAMPLE_RATE",
+    kind: "env",
+    default: "0.2",
+    blurb: "Sentry traces sample rate, 0–1.",
+  },
   // -- Tunable knobs ------------------------------------------------------
-  { name: "SETTINGS_REFRESH_INTERVAL_MS", kind: "knob", default: "300000", blurb: "Background settings refresh interval.  <=0 disables the timer." },
-  { name: "SCAN_MAX_ROWS_PER_RUN", kind: "knob", default: "50", blurb: "Max alert-rule rows evaluated per scan-runner tick." },
-  { name: "PROXY_MAX_CONCURRENCY", kind: "knob", default: "4", blurb: "Max in-flight requests per proxy in the rotating pool." },
-  { name: "AUTO_BUY_DRY_RUN_FORCE", kind: "knob", default: "false", blurb: "Safety kill-switch: true forces dry-run on every auto-buy evaluation." },
-  { name: "AUTO_BUY_DEFAULT_MIN_SPREAD", kind: "knob", default: "0.18", blurb: "Default min spread (fraction) for newly created alert rules." },
-  { name: "AUTO_BUY_DEFAULT_MAX_PRICE_CENTS", kind: "knob", default: "5000", blurb: "Default max price (cents) for newly created alert rules." },
-  { name: "AUTO_BUY_DEFAULT_MAX_DAILY_CENTS", kind: "knob", default: "10000", blurb: "Default daily spend cap (cents) for newly created alert rules." },
-  { name: "AUTO_BUY_DEFAULT_MAX_MONTHLY_CENTS", kind: "knob", default: "50000", blurb: "Default monthly spend cap (cents) for newly created alert rules." },
-  { name: "AUTO_BUY_DEFAULT_COOL_HOURS", kind: "knob", default: "24", blurb: "Default cooldown (hours) between runs for newly created alert rules." },
+  {
+    name: "SETTINGS_REFRESH_INTERVAL_MS",
+    kind: "knob",
+    default: "300000",
+    blurb: "Background settings refresh interval.  <=0 disables the timer.",
+  },
+  {
+    name: "SCAN_MAX_ROWS_PER_RUN",
+    kind: "knob",
+    default: "50",
+    blurb: "Max alert-rule rows evaluated per scan-runner tick.",
+  },
+  {
+    name: "PROXY_MAX_CONCURRENCY",
+    kind: "knob",
+    default: "4",
+    blurb: "Max in-flight requests per proxy in the rotating pool.",
+  },
+  {
+    name: "AUTO_BUY_DRY_RUN_FORCE",
+    kind: "knob",
+    default: "false",
+    blurb: "Safety kill-switch: true forces dry-run on every auto-buy evaluation.",
+  },
+  {
+    name: "AUTO_BUY_DEFAULT_MIN_SPREAD",
+    kind: "knob",
+    default: "0.18",
+    blurb: "Default min spread (fraction) for newly created alert rules.",
+  },
+  {
+    name: "AUTO_BUY_DEFAULT_MAX_PRICE_CENTS",
+    kind: "knob",
+    default: "5000",
+    blurb: "Default max price (cents) for newly created alert rules.",
+  },
+  {
+    name: "AUTO_BUY_DEFAULT_MAX_DAILY_CENTS",
+    kind: "knob",
+    default: "10000",
+    blurb: "Default daily spend cap (cents) for newly created alert rules.",
+  },
+  {
+    name: "AUTO_BUY_DEFAULT_MAX_MONTHLY_CENTS",
+    kind: "knob",
+    default: "50000",
+    blurb: "Default monthly spend cap (cents) for newly created alert rules.",
+  },
+  {
+    name: "AUTO_BUY_DEFAULT_COOL_HOURS",
+    kind: "knob",
+    default: "24",
+    blurb: "Default cooldown (hours) between runs for newly created alert rules.",
+  },
 ];
 
 const DEFAULTS = new Map<string, string>();
@@ -301,9 +458,7 @@ export function settingSource(name: string): "infisical" | "env" | "default" | "
  */
 export async function setSetting(name: string, value: string): Promise<void> {
   if (!KNOWN.has(name)) {
-    throw new Error(
-      `Unknown app setting "${name}". Pick one from the INFISICAL.md inventory.`,
-    );
+    throw new Error(`Unknown app setting "${name}". Pick one from the INFISICAL.md inventory.`);
   }
   if (!client) {
     throw new Error(

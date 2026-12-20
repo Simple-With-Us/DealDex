@@ -15,18 +15,22 @@ struct DealDexApp: App {
 
 struct RootView: View {
     @StateObject private var desk = DeskModel()
+    @StateObject private var savedStore = SavedStore()
     @State private var selectedTab: Int = 0
 
     var body: some View {
         TabView(selection: $selectedTab) {
             ScanView()
                 .environmentObject(desk)
+                .environmentObject(savedStore)
                 .tabItem { Label("Scan", systemImage: "dot.radiowaves.left.and.right") }
                 .tag(0)
             EvaluatorView()
+                .environmentObject(savedStore)
                 .tabItem { Label("Evaluator", systemImage: "slider.horizontal.3") }
                 .tag(1)
             SavedView()
+                .environmentObject(savedStore)
                 .tabItem { Label("Saved", systemImage: "bookmark") }
                 .tag(2)
             AlertsView()

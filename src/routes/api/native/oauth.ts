@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { auth, SESSION_TOKEN_COOKIE } from "@/lib/auth/server";
+import { ensureDbReady } from "@/lib/db";
 import { SOCIAL_PROVIDER_IDS, type SocialProviderId } from "@/lib/auth/providers";
 import {
   isValidChallenge,
@@ -126,6 +127,15 @@ export const Route = createFileRoute("/api/native/oauth")({
     handlers: {
       GET: async ({ request }) => {
         const url = new URL(request.url);
+        try {
+          await ensureDbReady();
+        } catch (err) {
+          console.error(
+            "[native/oauth] DB bootstrap failed:",
+            err instanceof Error ? err.name : "unknown",
+          );
+          return nativeRedirect({ error: "sign_in_unavailable" });
+        }
 
         if (url.searchParams.get("done") === "1") {
           if (url.searchParams.has("error")) {
@@ -137,27 +147,44 @@ export const Route = createFileRoute("/api/native/oauth")({
           // The challenge comes from OUR record of this flow, never from the
           // caller. A state we did not issue (or already spent) ends here.
           const state = url.searchParams.get("state") ?? "";
-          const challenge = state ? await takePendingAuth(state).catch(() => null) : null;
+          const challenge = state
+            ? await takePendingAuth(state).catch((err) => {
+                console.error(
+                  "[native/oauth] takePendingAuth failed:",
+                  err instanceof Error ? err.name : "unknown",
+                );
+                return null;
+              })
+            : null;
           if (!challenge) {
             return nativeRedirect({ error: "sign_in_expired" });
           }
 
-          const token = readCookie(request, SESSION_TOKEN_COOKIE);
-          if (!token) {
-            return nativeRedirect({ error: "no_session" });
-          }
+          let token = readCookie(request, SESSION_TOKEN_COOKIE);
           let email = "";
           try {
             const session = await auth.api.getSession({ headers: request.headers });
+            if (session?.session?.token) token = session.session.token;
             email = session?.user?.email ?? "";
-          } catch {
-            /* the token is still usable as a Bearer credential */
+          } catch (err) {
+            console.warn(
+              "[native/oauth] getSession failed:",
+              err instanceof Error ? err.name : "unknown",
+            );
+            /* fall back to raw cookie token if available */
+          }
+          if (!token) {
+            return nativeRedirect({ error: "no_session" });
           }
 
           const code = newCode();
           try {
             await storeCode(code, challenge, { token, email });
-          } catch {
+          } catch (err) {
+            console.error(
+              "[native/oauth] storeCode failed:",
+              err instanceof Error ? err.name : "unknown",
+            );
             return nativeRedirect({ error: "code_store_failed" });
           }
           return handoffPage(code, email);
@@ -175,7 +202,11 @@ export const Route = createFileRoute("/api/native/oauth")({
         const state = newCode();
         try {
           await storePendingAuth(state, challenge);
-        } catch {
+        } catch (err) {
+          console.error(
+            "[native/oauth] storePendingAuth failed:",
+            err instanceof Error ? err.name : "unknown",
+          );
           return nativeRedirect({ error: "sign_in_unavailable" });
         }
 
@@ -191,11 +222,15 @@ export const Route = createFileRoute("/api/native/oauth")({
             asResponse: true,
           });
           if (!apiRes.ok) {
+            console.error(
+              `[native/oauth] signInSocial failed provider=${providerId} status=${apiRes.status}`,
+            );
             return nativeRedirect({ error: `oauth_init_failed_${apiRes.status}` });
           }
           const body = (await apiRes.json().catch(() => null)) as { url?: string } | null;
           const location = body?.url;
           if (!location) {
+            console.error(`[native/oauth] signInSocial missing url provider=${providerId}`);
             return nativeRedirect({ error: "oauth_init_missing_url" });
           }
           const headers = new Headers({ location, "cache-control": "no-store" });
@@ -204,8 +239,11 @@ export const Route = createFileRoute("/api/native/oauth")({
           }
           return new Response(null, { status: 302, headers });
         } catch (err) {
-          const message = err instanceof Error ? err.message : "oauth_init_threw";
-          return nativeRedirect({ error: message });
+          console.error(
+            `[native/oauth] signInSocial threw provider=${providerId}:`,
+            err instanceof Error ? err.name : "unknown",
+          );
+          return nativeRedirect({ error: "oauth_init_threw" });
         }
       },
     },

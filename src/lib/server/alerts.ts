@@ -1,5 +1,22 @@
 import { createServerFn } from "@tanstack/react-start";
-import { ALERT_CHANNELS, type AlertChannel, type AlertHit } from "@/lib/alerts/types";
+import { z } from "zod";
+import type { ScanSource } from "@/lib/marketplaces/types";
+import type { Verdict } from "@/lib/tcg/types";
+import {
+  ALERT_CHANNELS,
+  DEFAULT_AUTO_BUY,
+  type AlertChannel,
+  type AlertHit,
+  type AlertRule,
+  type AutoBuyConfig,
+} from "@/lib/alerts/types";
+import { authMiddleware } from "@/lib/auth/middleware";
+import {
+  deleteAlertRule,
+  loadUserAlertRules,
+  upsertAlertRule,
+  type AlertRuleRow,
+} from "./alert-rules-store";
 import { RateLimitedError, rateLimit, serverFnClientKey } from "./rate-limit";
 
 type RemoteRule = {
@@ -165,4 +182,202 @@ export const dispatchRemoteAlerts = createServerFn({ method: "POST" })
     }
 
     return { sent };
+  });
+
+function cleanAutoBuyInput(value: unknown): AutoBuyConfig {
+  const raw = (value ?? {}) as Partial<AutoBuyConfig>;
+  const tz =
+    typeof raw.buyerTimezone === "string" && raw.buyerTimezone.trim()
+      ? raw.buyerTimezone.trim().slice(0, 80)
+      : undefined;
+  return {
+    enabled: Boolean(raw.enabled),
+    dryRun: raw.dryRun !== false,
+    maxPriceCents: Math.max(
+      0,
+      Math.round(Number(raw.maxPriceCents ?? DEFAULT_AUTO_BUY.maxPriceCents)),
+    ),
+    minSpread: Math.max(0, Math.min(1, Number(raw.minSpread ?? DEFAULT_AUTO_BUY.minSpread))),
+    maxMonthlyCents: Math.max(
+      0,
+      Math.round(Number(raw.maxMonthlyCents ?? DEFAULT_AUTO_BUY.maxMonthlyCents)),
+    ),
+    maxDailyCents: Math.max(
+      0,
+      Math.round(Number(raw.maxDailyCents ?? DEFAULT_AUTO_BUY.maxDailyCents)),
+    ),
+    coolHours: Math.max(0, Math.round(Number(raw.coolHours ?? DEFAULT_AUTO_BUY.coolHours))),
+    marketplace: "ebay",
+    ...(tz ? { buyerTimezone: tz } : {}),
+  };
+}
+
+const AlertRuleChannelsSchema = z.strictObject({
+  native: z.boolean().optional(),
+  email: z.boolean().optional(),
+  sms: z.boolean().optional(),
+  pushover: z.boolean().optional(),
+});
+
+const AutoBuySchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
+  maxPriceCents: z.number().optional(),
+  minSpread: z.number().optional(),
+  maxMonthlyCents: z.number().optional(),
+  maxDailyCents: z.number().optional(),
+  coolHours: z.number().optional(),
+  marketplace: z.literal("ebay").optional(),
+  buyerTimezone: z.string().optional(),
+});
+
+/**
+ * Strict boundary schema for an alert rule arriving from a client.  Every
+ * inbound payload is parsed with this before it reaches persistence; only
+ * `parsed.data` is passed downstream (into `normalizeAlertRule`, which fills
+ * defaults and clamps lengths on already-typed values).
+ */
+export const AlertRuleSchema = z.strictObject({
+  id: z.string().optional(),
+  enabled: z.boolean().optional(),
+  name: z.string().optional(),
+  keyword: z.string().optional(),
+  marketplaces: z.array(z.enum(["ebay", "mercari"])).optional(),
+  verdicts: z.array(z.enum(["steal", "good", "fair", "high", "avoid"])).optional(),
+  minSpread: z.number().nullable().optional(),
+  maxPrice: z.number().nullable().optional(),
+  condition: z.enum(["any", "raw", "graded"]).optional(),
+  channels: AlertRuleChannelsSchema.optional(),
+  email: z.string().optional(),
+  phone: z.string().optional(),
+  pushoverUser: z.string().optional(),
+  pushoverToken: z.string().optional(),
+  autoBuy: AutoBuySchema.optional(),
+});
+
+export function normalizeAlertRule(raw: unknown): AlertRule {
+  const parsed = AlertRuleSchema.safeParse(raw ?? {});
+  const v = (parsed.success ? { ...parsed.data } : {}) as Record<string, unknown>;
+  const marketplaces: ScanSource[] = Array.isArray(v.marketplaces)
+    ? v.marketplaces.filter((m): m is ScanSource => m === "ebay" || m === "mercari")
+    : ["ebay", "mercari"];
+  const verdicts: Verdict[] = Array.isArray(v.verdicts)
+    ? v.verdicts.filter(
+        (x): x is Verdict =>
+          x === "steal" || x === "good" || x === "fair" || x === "high" || x === "avoid",
+      )
+    : ["steal", "good"];
+  return {
+    id: str(v.id, 80) || crypto.randomUUID(),
+    enabled: v.enabled !== false,
+    name: str(v.name, 120) || "Alert",
+    keyword: str(v.keyword, 200),
+    marketplaces: marketplaces.length ? marketplaces : ["ebay", "mercari"],
+    verdicts: verdicts.length ? verdicts : ["steal", "good"],
+    minSpread: num(v.minSpread),
+    maxPrice: num(v.maxPrice),
+    condition: v.condition === "raw" || v.condition === "graded" ? v.condition : "any",
+    channels: cleanChannels(v.channels),
+    email: str(v.email, 200),
+    phone: str(v.phone, 40),
+    pushoverUser: str(v.pushoverUser, 80),
+    pushoverToken: str(v.pushoverToken, 80),
+    autoBuy: cleanAutoBuyInput(v.autoBuy),
+  };
+}
+
+export function alertRuleRowToClient(row: AlertRuleRow): AlertRule {
+  const marketplaces: ScanSource[] = (row.marketplaces ?? []).filter(
+    (m): m is ScanSource => m === "ebay" || m === "mercari",
+  );
+  const verdicts: Verdict[] = (row.verdicts ?? []).filter(
+    (x): x is Verdict =>
+      x === "steal" || x === "good" || x === "fair" || x === "high" || x === "avoid",
+  );
+  return {
+    id: row.id,
+    enabled: Boolean(row.enabled),
+    name: row.name,
+    keyword: row.keyword,
+    marketplaces: marketplaces.length ? marketplaces : ["ebay", "mercari"],
+    verdicts: verdicts.length ? verdicts : ["steal", "good"],
+    minSpread: row.min_spread == null ? null : Number(row.min_spread),
+    maxPrice: row.max_price == null ? null : Number(row.max_price),
+    condition: row.condition === "raw" || row.condition === "graded" ? row.condition : "any",
+    channels: cleanChannels(row.channels),
+    email: row.email ?? "",
+    phone: row.phone ?? "",
+    pushoverUser: row.pushover_user ?? "",
+    // Never return the stored Pushover credential to a client.  Clients keep
+    // the token in local secure storage and send it on sync; a sync that
+    // sends an empty token preserves the stored one (see syncUserAlertRule).
+    pushoverToken: "",
+    autoBuy: cleanAutoBuyInput(row.auto_buy),
+  };
+}
+
+export function alertRuleClientToRow(userId: string, rule: AlertRule): AlertRuleRow {
+  return {
+    user_id: userId,
+    id: rule.id,
+    enabled: rule.enabled,
+    name: rule.name,
+    keyword: rule.keyword,
+    marketplaces: rule.marketplaces,
+    verdicts: rule.verdicts,
+    min_spread: rule.minSpread,
+    max_price: rule.maxPrice,
+    condition: rule.condition,
+    channels: {
+      native: Boolean(rule.channels.native),
+      email: false,
+      sms: false,
+      pushover: Boolean(rule.channels.pushover),
+    },
+    email: rule.email,
+    phone: rule.phone,
+    pushover_user: rule.pushoverUser,
+    pushover_token: rule.pushoverToken,
+    auto_buy: rule.autoBuy as unknown as Record<string, unknown>,
+  };
+}
+
+export const listUserAlertRules = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<AlertRule[]> => {
+    const rows = await loadUserAlertRules(context.userId);
+    return rows.map(alertRuleRowToClient);
+  });
+
+export const syncUserAlertRule = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { rule: unknown }) => {
+    const parsed = AlertRuleSchema.safeParse(input?.rule);
+    if (!parsed.success) throw new Error("invalid alert rule payload");
+    return { rule: normalizeAlertRule(parsed.data) };
+  })
+  .handler(async ({ context, data }) => {
+    if (!data.rule.pushoverToken) {
+      const existing = (await loadUserAlertRules(context.userId)).find(
+        (r) => r.id === data.rule.id,
+      );
+      if (existing?.pushover_token) data.rule.pushoverToken = existing.pushover_token;
+    }
+    await upsertAlertRule(alertRuleClientToRow(context.userId, data.rule));
+    return { ok: true as const, id: data.rule.id };
+  });
+
+const RemoveAlertRuleSchema = z.strictObject({ id: z.string().min(1).max(80) });
+
+export const removeUserAlertRule = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: string }) => {
+    const parsed = RemoveAlertRuleSchema.safeParse(input ?? {});
+    if (!parsed.success) throw new Error("invalid alert rule id payload");
+    return { id: parsed.data.id };
+  })
+  .handler(async ({ context, data }) => {
+    if (!data.id) return { ok: false as const };
+    await deleteAlertRule(context.userId, data.id);
+    return { ok: true as const };
   });

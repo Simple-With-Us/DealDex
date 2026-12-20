@@ -73,7 +73,17 @@ fun AccountScreen(vm: DeskViewModel, state: DeskState) {
             ) { Text("Sign in with X") }
         }
         if (state.accountNote != null) {
-            Text(state.accountNote, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+            val isErr = state.accountNote.contains("failed", ignoreCase = true) ||
+                state.accountNote.contains("could not", ignoreCase = true) ||
+                state.accountNote.contains("expired", ignoreCase = true) ||
+                state.accountNote.contains("unavailable", ignoreCase = true) ||
+                state.accountNote.contains("error", ignoreCase = true)
+            Text(
+                state.accountNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isErr) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
     }
 }

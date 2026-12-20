@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -173,7 +174,32 @@ fun ScanScreen(
                     Text("Reading eBay and Mercari…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
             }
-            state.error != null -> Text(state.error, color = Color.Red)
+            state.error != null -> Column(
+                Modifier.fillMaxSize().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(state.error, color = Color.Red)
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { vm.scan() }) { Text("Try Again") }
+            }
+            rows.isEmpty() -> Column(
+                Modifier.fillMaxSize().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("No live listings matched right now.", style = MaterialTheme.typography.titleMedium)
+                state.scanNotes.forEach { note ->
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { vm.scan() }) { Text("Try Again") }
+            }
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
                 modifier = Modifier.fillMaxSize(),
@@ -181,10 +207,15 @@ fun ScanScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(items = rows, key = { it.listing.marketplace + it.listing.id }) { row ->
+                    val savedId = row.card?.let { card ->
+                        state.savedItems.firstOrNull { it.cardId == card.id && it.listingTitle == row.listing.title }?.id
+                    }
                     ListingCard(
                         row = row,
+                        savedId = savedId,
                         onOpenDossier = onOpenDossier,
                         onSave = { item -> vm.saveAppraisal(item) },
+                        onUnsave = { id -> vm.deleteSaved(id) },
                     )
                 }
             }
@@ -265,8 +296,10 @@ private fun MarketplaceSourceToggle(
 @Composable
 private fun ListingCard(
     row: ScoredListing,
+    savedId: String?,
     onOpenDossier: (me.grok.dealdex.data.TcgCard) -> Unit,
     onSave: (me.grok.dealdex.data.SavedAppraisal) -> Unit,
+    onUnsave: (String) -> Unit,
 ) {
     val ctx = LocalContext.current
     val a = row.appraisal
@@ -282,6 +315,10 @@ private fun ListingCard(
                 if (a != null) Text(verdictLabel(a.verdict), color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = {
+                    if (savedId != null) {
+                        onUnsave(savedId)
+                        return@IconButton
+                    }
                     val card = row.card
                     if (card != null && row.listing.price != null) {
                         val item = me.grok.dealdex.data.SavedAppraisal(
@@ -301,7 +338,11 @@ private fun ListingCard(
                         android.widget.Toast.makeText(ctx, "Saved", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }) {
-                    Icon(androidx.compose.material.icons.Icons.Default.BookmarkBorder, contentDescription = "Save listing", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        if (savedId != null) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                        contentDescription = if (savedId != null) "Remove from saved" else "Save listing",
+                        tint = if (savedId != null) DealGood else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             Text(row.listing.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)

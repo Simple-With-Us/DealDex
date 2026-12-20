@@ -6,10 +6,30 @@ final class DeskModel: ObservableObject {
     @Published var query = ""
     @Published var loading = false
     @Published var rows: [ScoredListing] = []
+    @Published var scanNotes: [String] = []
     @Published var error: String?
     @Published var view = "all"
     @Published var sources: Set<String> = ["ebay", "mercari"]
-    @Published var rule = AlertRule(id: "default", name: "Steals under $100")
+    @Published var rule = DeskStore.alertRule {
+        didSet {
+            DeskStore.alertRule = rule
+            let token = DeskStore.token
+            if !token.isEmpty {
+                let snapshot = rule
+                let src = sources
+                // Debounce: bound fields mutate `rule` per keystroke, and an
+                // un-debounced PUT per mutation races itself.  Cancel the
+                // pending sync and coalesce edits into one in-flight task.
+                ruleSyncTask?.cancel()
+                ruleSyncTask = Task {
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    if Task.isCancelled { return }
+                    await AccountApi.syncAlertRule(origin: origin, token: token, rule: snapshot, sources: src)
+                }
+            }
+        }
+    }
+    private var ruleSyncTask: Task<Void, Never>?
     @Published var verdictFilter = "any"
     @Published var priceCap = "any"
     @Published var condition = "any"
@@ -100,10 +120,13 @@ final class DeskModel: ObservableObject {
         loading = true
         error = nil
         do {
-            let found = try await Market.scan(query, keys: keys, origin: origin, sources: Array(sources))
-            rows = found
-            if notify { await fireAlerts(found) }
+            let outcome = try await Market.scan(query, keys: keys, origin: origin, sources: Array(sources))
+            rows = outcome.rows
+            scanNotes = outcome.notes
+            if notify { await fireAlerts(outcome.rows) }
         } catch {
+            rows = []
+            scanNotes = []
             self.error = error.localizedDescription
         }
         loading = false
@@ -182,18 +205,39 @@ final class DeskModel: ObservableObject {
     private func fireAlerts(_ rows: [ScoredListing]) async {
         guard rule.enabled else { return }
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        guard status == .authorized || status == .provisional else { return }
+        let canNotify = status == .authorized || status == .provisional
+        let canPushover = rule.channels.pushoverToggle && !rule.channels.pushoverUser.isEmpty && !rule.channels.pushoverToken.isEmpty
+        guard canNotify || canPushover else { return }
         for row in rows {
             guard let a = row.appraisal else { continue }
             if let max = rule.maxPrice, (row.listing.price ?? .greatestFiniteMagnitude) > max { continue }
             if let min = rule.minSpread, (a.spread ?? -1) < min { continue }
             if !rule.keyword.isEmpty && !row.listing.title.localizedCaseInsensitiveContains(rule.keyword) { continue }
             if a.verdict != "steal" && a.verdict != "good" { continue }
-            let content = UNMutableNotificationContent()
-            content.title = rule.name
-            content.body = "\(row.listing.title) · $\(row.listing.price ?? 0)"
-            let req = UNNotificationRequest(identifier: row.id, content: content, trigger: nil)
-            try? await UNUserNotificationCenter.current().add(req)
+            let priceText = row.listing.price.map { String(format: "$%.2f", $0) } ?? "—"
+            if canNotify {
+                let content = UNMutableNotificationContent()
+                content.title = rule.name
+                content.body = "\(row.listing.title) · \(priceText)"
+                let req = UNNotificationRequest(identifier: row.id, content: content, trigger: nil)
+                try? await UNUserNotificationCenter.current().add(req)
+            }
+            if canPushover, let url = URL(string: "https://api.pushover.net/1/messages.json") {
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                var comps = URLComponents()
+                comps.queryItems = [
+                    URLQueryItem(name: "token", value: rule.channels.pushoverToken),
+                    URLQueryItem(name: "user", value: rule.channels.pushoverUser),
+                    URLQueryItem(name: "title", value: "DealDex · \(rule.name)"),
+                    URLQueryItem(name: "message", value: "\(row.listing.title)\n\(row.listing.marketplace) \(priceText)"),
+                    URLQueryItem(name: "url", value: row.listing.url),
+                    URLQueryItem(name: "url_title", value: "Open listing"),
+                ]
+                req.httpBody = comps.percentEncodedQuery?.data(using: .utf8)
+                _ = try? await URLSession.shared.data(for: req)
+            }
         }
     }
 }

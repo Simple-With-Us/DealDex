@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { SOCIAL_PROVIDERS, authEnabled, signIn, type SocialProviderId } from "@/lib/auth/client";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { safeInternalPath } from "@/lib/auth/safe-redirect";
@@ -61,6 +62,8 @@ function Login() {
   const callbackURL = search.redirect ?? "/settings";
   const navigate = useNavigate();
   const { user, isPending } = useCurrentUserState();
+  const [busyProvider, setBusyProvider] = useState<SocialProviderId | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   // If the user becomes signed in while this page is open (OAuth round-trip
   // completed, or they navigated here while already signed in), close the
@@ -70,6 +73,21 @@ function Login() {
       void navigate({ to: callbackURL as "/" });
     }
   }, [isPending, user, callbackURL, navigate]);
+
+  async function startProvider(providerId: SocialProviderId, label: string) {
+    setError(null);
+    setBusyProvider(providerId);
+    try {
+      await signIn(providerId, { callbackURL });
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message ? err.message : `Could not sign in with ${label}.`;
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setBusyProvider(null);
+    }
+  }
 
   return (
     <main className="grid min-h-dvh place-items-center bg-bg px-4 text-fg">
@@ -91,13 +109,19 @@ function Login() {
                 key={p.id}
                 type="button"
                 variant="secondary"
+                disabled={busyProvider !== null}
                 className="h-11 w-full justify-center gap-2.5 rounded-xl font-medium shadow-xs"
-                onClick={() => void signIn(p.id, { callbackURL })}
+                onClick={() => void startProvider(p.id, p.label)}
               >
                 <ProviderIcon id={p.id} />
-                <span>Continue with {p.label}</span>
+                <span>{busyProvider === p.id ? "Opening…" : <>Continue with {p.label}</>}</span>
               </Button>
             ))}
+            {error && (
+              <p role="alert" className="pt-1 text-center text-sm text-deal-bad">
+                {error}
+              </p>
+            )}
           </div>
         ) : (
           <p className="text-sm text-muted">Sign-in is disabled.</p>

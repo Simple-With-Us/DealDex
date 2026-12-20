@@ -1,3 +1,4 @@
+import { searchEbayBrowse, searchEbayBrowseEnabled } from "@/lib/marketplaces/ebay-browse";
 import { fetchJina } from "@/lib/marketplaces/jina";
 import { parseMoney } from "@/lib/marketplaces/html";
 import type { DeskKeys } from "@/lib/settings/keys";
@@ -150,9 +151,20 @@ export async function fetchEbayActiveMedian(
   printing?: FinishPrices | null,
 ): Promise<number | null> {
   const hint = priceHint(card, grade, printing);
-  const q = encodeURIComponent(
-    `${card.name} ${card.setName} ${card.localId}${grade === "raw" ? "" : ` ${grade}`}`,
-  );
+  const rawQuery = `${card.name} ${card.setName} ${card.localId}${grade === "raw" ? "" : ` ${grade}`}`;
+  if (searchEbayBrowseEnabled()) {
+    const rows = await searchEbayBrowse(rawQuery, 25).catch(() => []);
+    const prices = rows
+      .map((r) => r.price)
+      .filter((n): n is number => {
+        if (n == null || n < 2 || n >= 250000) return false;
+        if (hint != null && hint > 8) return n >= hint * 0.22 && n <= hint * 3.8;
+        return n >= 8;
+      });
+    const med = soldStats(prices).median;
+    if (med != null) return med;
+  }
+  const q = encodeURIComponent(rawQuery);
   const url = `https://www.ebay.com/sch/183454/i.html?_nkw=${q}&LH_BIN=1&_sop=15&_ipg=25&_udlo=3`;
   const md = await fetchJina(url);
   return soldStats(parseSoldPrices(md, hint)).median;

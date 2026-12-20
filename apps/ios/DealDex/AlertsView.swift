@@ -17,17 +17,19 @@ struct AlertsView: View {
                     Toggle("Alerts on", isOn: $desk.rule.enabled)
                 }
                 Section {
-                    Toggle("Email me", isOn: $desk.rule.channels.emailToggle)
-                    if desk.rule.channels.emailToggle {
-                        TextField("Email address", text: $desk.rule.channels.email)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                    HStack {
+                        Text("Email")
+                        Spacer()
+                        Text("Not available yet")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    Toggle("SMS me", isOn: $desk.rule.channels.smsToggle)
-                    if desk.rule.channels.smsToggle {
-                        TextField("Mobile number (E.164)", text: $desk.rule.channels.phone)
-                            .keyboardType(.phonePad)
+                    HStack {
+                        Text("Text message")
+                        Spacer()
+                        Text("Not available yet")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     Toggle("Pushover", isOn: $desk.rule.channels.pushoverToggle)
                     if desk.rule.channels.pushoverToggle {
@@ -39,7 +41,7 @@ struct AlertsView: View {
                 } header: {
                     Text("Out-of-app channels")
                 } footer: {
-                    Text("Out-of-app channels are gated by server-side providers; the alert config is saved locally today and the runner will pick it up once the providers are wired (server-side PR #7).")
+                    Text("Pushover alerts are delivered straight to your Pushover key.\u{00A0} Email and text message alerts are not available yet.")
                 }
                 Section {
                     Toggle("Buy It Now within caps", isOn: $desk.rule.autoBuy.enabled)

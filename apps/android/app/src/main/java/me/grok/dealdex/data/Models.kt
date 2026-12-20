@@ -103,6 +103,8 @@ data class SavedAppraisal(
     val marketplace: String,
     val listingTitle: String,
     val listingPrice: Double,
+    val listingUrl: String = "",
+    val shipping: Double = 0.0,
     val marketPrice: Double?,
     val spread: Double?,
     val verdict: String,

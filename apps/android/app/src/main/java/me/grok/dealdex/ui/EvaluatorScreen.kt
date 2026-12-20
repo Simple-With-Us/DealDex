@@ -75,6 +75,7 @@ fun EvaluatorScreen(
     var query by remember { mutableStateOf(initialCard?.name ?: "") }
     var searching by remember { mutableStateOf(false) }
     var searchResults by remember { mutableStateOf<List<TcgCard>>(emptyList()) }
+    var searchEmpty by remember { mutableStateOf(false) }
     var activeCard by remember { mutableStateOf<TcgCard?>(initialCard) }
     var askPrice by remember { mutableStateOf("") }
     var shipping by remember { mutableStateOf("4.50") }
@@ -122,11 +123,14 @@ fun EvaluatorScreen(
                         onClick = {
                             if (query.isNotBlank()) {
                                 searching = true
+                                searchEmpty = false
+                                activeCard = null
                                 scope.launch(Dispatchers.IO) {
-                                    val cards = Market.searchCards(query.trim())
+                                    val cards = runCatching { Market.searchCards(query.trim()) }.getOrDefault(emptyList())
                                     withContext(Dispatchers.Main) {
                                         searchResults = cards
                                         searching = false
+                                        searchEmpty = cards.isEmpty()
                                         if (cards.isNotEmpty()) activeCard = cards.first()
                                     }
                                 }
@@ -148,6 +152,26 @@ fun EvaluatorScreen(
             ) {
                 CircularProgressIndicator()
                 Text(" Searching cards…", modifier = Modifier.padding(start = 8.dp))
+            }
+        } else if (searchEmpty) {
+            Text(
+                "No matching Pokémon cards found.\u00A0 Try a name plus set, like “Charizard 151”.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (searchResults.size > 1 && activeCard == null) {
+            Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("SELECT MATCHING CARD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    searchResults.forEach { c ->
+                        OutlinedButton(
+                            onClick = { activeCard = c },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("${c.name} · ${c.setName} #${c.localId}")
+                        }
+                    }
+                }
             }
         }
 
@@ -252,15 +276,7 @@ fun EvaluatorScreen(
                             "HP" -> 0.35
                             "DMG" -> 0.2
                             else -> 1.0
-                        } * when (grade) {
-                            "PSA 10" -> 2.8
-                            "PSA 9" -> 1.35
-                            "PSA 8" -> 0.95
-                            "BGS 10" -> 3.2
-                            "CGC 10" -> 2.4
-                            "ACE 10" -> 2.2
-                            else -> 1.0
-                        }
+                        } * Appraise.gradeMult(card, grade)
                         val book = rawMarket * mult
                         val dollarsOff = book - allIn
                         val spread = if (book > 0) dollarsOff / book else 0.0
@@ -316,7 +332,7 @@ fun EvaluatorScreen(
                                 }
 
                                 if (grade == "raw" && condition == "NM" && rawMarket > 0) {
-                                    val psa10Value = rawMarket * 2.8
+                                    val psa10Value = rawMarket * Appraise.gradeMult(card, "PSA 10")
                                     val psa10Net = (psa10Value * (1.0 - 0.1125)) - (allIn + 22.0)
                                     if (psa10Net > 20) {
                                         Spacer(Modifier.height(8.dp))

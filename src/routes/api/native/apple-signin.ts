@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { auth } from "@/lib/auth/server";
+import { ensureDbReady } from "@/lib/db";
 
 /**
  * Native Apple Sign In — identity token exchange.
@@ -39,16 +40,17 @@ export const Route = createFileRoute("/api/native/apple-signin")({
         }
 
         try {
+          await ensureDbReady();
           // Build the Better Auth user payload.
           // Better Auth's Apple idToken user.name expects { firstName?, lastName? }.
           const baUser = body.user
             ? {
                 ...(body.user.email ? { email: body.user.email } : {}),
-                ...((body.user.firstName || body.user.lastName)
+                ...(body.user.firstName || body.user.lastName
                   ? {
                       name: {
                         ...(body.user.firstName ? { firstName: body.user.firstName } : {}),
-                        ...(body.user.lastName  ? { lastName:  body.user.lastName  } : {}),
+                        ...(body.user.lastName ? { lastName: body.user.lastName } : {}),
                       },
                     }
                   : {}),
@@ -67,12 +69,12 @@ export const Route = createFileRoute("/api/native/apple-signin")({
           });
 
           if (!res.ok) {
-            const errBody = await res.json().catch(() => null) as { message?: string } | null;
+            const errBody = (await res.json().catch(() => null)) as { message?: string } | null;
             const msg = errBody?.message ?? `auth_failed_${res.status}`;
             return Response.json({ error: msg }, { status: 401 });
           }
 
-          const data = await res.json() as { token?: string; user?: { email?: string } };
+          const data = (await res.json()) as { token?: string; user?: { email?: string } };
           const token = data?.token;
           if (!token) {
             return Response.json({ error: "no_token_returned" }, { status: 500 });

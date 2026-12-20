@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SavedView: View {
-    @StateObject private var store = SavedStore()
+    @EnvironmentObject var store: SavedStore
     @State private var filter: String = "all"
 
     var body: some View {

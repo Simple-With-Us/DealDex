@@ -42,18 +42,40 @@ fun SettingsScreen(vm: DeskViewModel, state: DeskState) {
     var ebayError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.accountEmail) {
-        // Refresh the OAuth status whenever the account changes.
-        if (state.accountEmail.isNotBlank()) {
+        if (state.accountEmail.isBlank()) {
             ebayConnected = false
             ebayUsername = null
+            return@LaunchedEffect
+        }
+        val token = vm.sessionToken()
+        val origin = state.origin.trim().trimEnd('/').ifBlank { "https://dealdex.net" }
+        val status = withContext(Dispatchers.IO) {
+            runCatching { me.grok.dealdex.data.AccountApi.fetchEbayStatus(origin, token) }.getOrNull()
+        }
+        if (status != null) {
+            ebayConnected = status.connected
+            ebayUsername = status.username
         }
     }
 
     fun connectOrDisconnectEbay() {
         if (ebayConnected) {
-            // Future: server-side disconnect endpoint.
-            ebayConnected = false
-            ebayUsername = null
+            connectingEbay = true
+            ebayError = null
+            scope.launch {
+                try {
+                    val origin = state.origin.trim().trimEnd('/').ifBlank { "https://dealdex.net" }
+                    withContext(Dispatchers.IO) {
+                        me.grok.dealdex.data.AccountApi.disconnectEbay(origin, vm.sessionToken())
+                    }
+                    ebayConnected = false
+                    ebayUsername = null
+                } catch (t: Throwable) {
+                    ebayError = t.message ?: "Could not disconnect eBay"
+                } finally {
+                    connectingEbay = false
+                }
+            }
             return
         }
         connectingEbay = true

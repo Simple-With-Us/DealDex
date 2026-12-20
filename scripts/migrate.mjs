@@ -13,18 +13,64 @@ import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import pg from "pg";
+import { listSecretsRaw, loginUniversalAuth } from "./infisical-fetch.mjs";
 
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) {
-  console.log(
-    "[migrate] DATABASE_URL not set — skipping (the PGLite fallback migrates itself).",
-  );
-  process.exit(0);
+const DEALDEX_INFISICAL_ENV = "prod";
+
+async function resolveDatabaseUrl(env = process.env) {
+  const direct = env.DATABASE_URL?.trim();
+  if (direct) return direct;
+
+  const clientId = (
+    env.INFISICAL_CLIENT_ID ||
+    env.INFISICAL_UNIVERSAL_AUTH_CLIENT_ID ||
+    ""
+  ).trim();
+  const clientSecret = (
+    env.INFISICAL_CLIENT_SECRET ||
+    env.INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET ||
+    ""
+  ).trim();
+  if (!clientId || !clientSecret) return "";
+
+  const siteUrl = (env.INFISICAL_SITE_URL || "https://app.infisical.com")
+    .trim()
+    .replace(/\/+$/, "");
+  const projectId = (env.INFISICAL_PROJECT_ID || "").trim();
+  if (!projectId) {
+    console.warn(
+      "[migrate] INFISICAL_PROJECT_ID is not set — cannot look up DATABASE_URL in Infisical.",
+    );
+    return "";
+  }
+  try {
+    const token = await loginUniversalAuth({ siteUrl, clientId, clientSecret });
+    const secrets = await listSecretsRaw({
+      siteUrl,
+      token,
+      projectId,
+      environment: DEALDEX_INFISICAL_ENV,
+      secretPath: "/",
+    });
+    return secrets.get("DATABASE_URL")?.trim() || "";
+  } catch (err) {
+    const reason = err instanceof Error ? err.name : "unknown error";
+    console.warn(`[migrate] Infisical DATABASE_URL lookup failed (${reason}).`);
+    return "";
+  }
 }
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 
 async function main() {
+  const databaseUrl = await resolveDatabaseUrl();
+  if (!databaseUrl) {
+    console.log(
+      "[migrate] DATABASE_URL not set — skipping (runtime migration will apply pending files once DATABASE_URL is available).",
+    );
+    return;
+  }
+
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
   const client = await pool.connect();
   try {

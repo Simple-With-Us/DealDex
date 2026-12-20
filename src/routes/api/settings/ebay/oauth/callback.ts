@@ -16,7 +16,7 @@
  * failure.
  */
 import { createFileRoute } from "@tanstack/react-router";
-import { handleEbayOAuthCallback, peekOAuthStateUserId } from "@/lib/server/ebay-oauth";
+import { handleEbayOAuthCallback, peekOAuthStateUserIdPersisted } from "@/lib/server/ebay-oauth";
 import { requireUserId } from "@/lib/auth/verify.server";
 
 function settingsRedirect(suffix: string): Response {
@@ -48,7 +48,7 @@ export const Route = createFileRoute("/api/settings/ebay/oauth/callback")({
           // the state was minted by an authenticated start call, is
           // single-use and short-lived, and handleEbayOAuthCallback
           // consumes it and re-checks the match before exchanging.
-          const stateUserId = peekOAuthStateUserId(state);
+          const stateUserId = await peekOAuthStateUserIdPersisted(state);
           if (!stateUserId) return settingsRedirect("?ebay=error");
           userId = stateUserId;
         }

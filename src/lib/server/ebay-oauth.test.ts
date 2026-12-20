@@ -40,6 +40,7 @@ describe("handleEbayOAuthStart", () => {
     assert.equal(`${url.origin}${url.pathname}`, "https://auth.ebay.com/oauth2/authorize");
     assert.equal(url.searchParams.get("client_id"), "test-app-id");
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(url.searchParams.get("scope"), "https://api.ebay.com/oauth/api_scope");
     const state = url.searchParams.get("state");
     assert.ok(state);
     // The callback route can resolve the owner from the state when the

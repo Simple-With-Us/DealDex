@@ -4,7 +4,10 @@ import { parseBraveListings } from "./brave";
 import { EBAY_SCAN_CAP, MERCARI_SCAN_CAP } from "./caps";
 import { clearEbayBrowseTokenCache, searchEbayBrowse } from "./ebay-browse";
 import { parseJinaEbay, parseJinaMercari } from "./jina";
-import { resetSentryServerForTests, setSentryServerForTests } from "@/lib/observability/sentry-server";
+import {
+  resetSentryServerForTests,
+  setSentryServerForTests,
+} from "@/lib/observability/sentry-server";
 
 afterEach(() => {
   clearEbayBrowseTokenCache();
@@ -130,7 +133,11 @@ describe("searchEbayBrowse paging", () => {
     assert.equal(searchUrls[0]?.searchParams.get("offset"), "0");
     assert.equal(searchUrls[1]?.searchParams.get("offset"), "2");
     assert.equal(searchUrls[1]?.searchParams.get("limit"), "2");
-    assert.ok(searchUrls.every((u) => u.searchParams.getAll("filter").some((f) => f.includes("FIXED"))));
+    assert.ok(
+      searchUrls.every((u) =>
+        u.searchParams.getAll("filter").some((f) => f.includes("FIXED_PRICE")),
+      ),
+    );
     assert.equal(calls.filter((call) => call.name === "scan.ebay.api").length, 1);
     const page2 = calls.filter((call) => call.name === "scan.ebay.page2");
     assert.equal(page2.length, 1);

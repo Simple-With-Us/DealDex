@@ -149,7 +149,11 @@ describe("parseEbayBrowseItem", () => {
 
   it("rejects SKIP_LISTING titles", () => {
     assert.equal(
-      parseEbayBrowseItem({ itemId: "1", title: "Choose Your Own Booster Box", price: { value: "10" } }),
+      parseEbayBrowseItem({
+        itemId: "1",
+        title: "Choose Your Own Booster Box",
+        price: { value: "10" },
+      }),
       null,
     );
   });
@@ -223,16 +227,18 @@ describe("searchEbayBrowsePage", () => {
     assert.deepEqual(r, { listings: [], offset: 0, hadResponse: false, returned: 0 });
   });
 
-  it("calls eBay with buyingOptions:FIXED + condition filter + Bearer token", async () => {
+  it("calls eBay with buyingOptions:FIXED_PRICE + category_ids + priceCurrency:USD + Bearer token", async () => {
     const env = { EBAY_APP_ID: "id", EBAY_CERT_ID: "secret" };
     let lastUrl = "";
     let lastAuth: string | null = null;
+    let lastTokenScope = "";
     const fetchImpl: FetchLike = async (input, init) => {
       const url = input instanceof URL ? input.toString() : String(input);
       const u = new URL(url);
       lastUrl = url;
       lastAuth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? null;
       if (u.pathname.endsWith("/oauth2/token")) {
+        lastTokenScope = new URLSearchParams(String(init?.body ?? "")).get("scope") ?? "";
         return jsonResponse({ access_token: "tok", expires_in: 7200 });
       }
       return jsonResponse({
@@ -246,7 +252,7 @@ describe("searchEbayBrowsePage", () => {
             image: { imageUrl: "https://i.ebayimg.com/x.jpg" },
             itemWebUrl: "https://www.ebay.com/itm/1",
             itemCreationDate: "2026-09-20T10:00:00Z",
-            buyingOptions: ["FIXED"],
+            buyingOptions: ["FIXED_PRICE"],
           },
         ],
       });
@@ -261,21 +267,39 @@ describe("searchEbayBrowsePage", () => {
     assert.equal(r.listings.length, 1);
     assert.equal(r.listings[0]!.title, "Charizard PSA 10");
     assert.equal(lastAuth, "Bearer tok");
+    assert.equal(lastTokenScope, "https://api.ebay.com/oauth/api_scope");
     const u = new URL(lastUrl);
     const filters = u.searchParams.getAll("filter");
-    assert.ok(
-      filters.some((f) => /buyingOptions:\{FIXED\}/.test(f)),
-      `expected buyingOptions filter in ${JSON.stringify(filters)}`,
-    );
-    assert.ok(
-      filters.some((f) => /conditionIds:\{1000\}/.test(f)),
-      `expected conditionIds filter in ${JSON.stringify(filters)}`,
-    );
+    assert.equal(filters.length, 1, "expected a single comma-separated filter parameter");
+    const filter = filters[0] ?? "";
+    assert.match(filter, /buyingOptions:\{FIXED_PRICE\}/);
+    assert.match(filter, /conditionIds:\{1000\}/);
+    assert.match(filter, /price:\[3\.\.\],priceCurrency:USD/);
+    assert.equal(u.searchParams.get("category_ids"), "183454");
     assert.equal(u.searchParams.get("sort"), "pricePlusShipping");
     assert.equal(u.searchParams.get("q"), "charizard pokemon");
   });
 
-  it("appends price-range filter when minPrice/maxPrice are set", async () => {
+  it("omits conditionIds by default so trading card conditions (4000/2750) are returned", async () => {
+    const env = { EBAY_APP_ID: "id", EBAY_CERT_ID: "secret" };
+    let lastUrl = "";
+    const fetchImpl: FetchLike = async (input) => {
+      const url = input instanceof URL ? input.toString() : String(input);
+      const u = new URL(url);
+      if (u.pathname.endsWith("/oauth2/token")) {
+        return jsonResponse({ access_token: "tok", expires_in: 7200 });
+      }
+      lastUrl = url;
+      return jsonResponse({ total: 0, itemSummaries: [] });
+    };
+    await searchEbayBrowsePage("charizard", {}, env, fetchImpl);
+    const u = new URL(lastUrl);
+    const filter = u.searchParams.get("filter") ?? "";
+    assert.doesNotMatch(filter, /conditionIds/);
+    assert.match(filter, /buyingOptions:\{FIXED_PRICE\}/);
+  });
+
+  it("appends price-range filter with priceCurrency:USD when minPrice/maxPrice are set", async () => {
     const env = { EBAY_APP_ID: "id", EBAY_CERT_ID: "secret" };
     let lastUrl = "";
     const fetchImpl: FetchLike = async (input) => {
@@ -290,10 +314,8 @@ describe("searchEbayBrowsePage", () => {
     await searchEbayBrowsePage("charizard", { minPrice: 5, maxPrice: 250 }, env, fetchImpl);
     const u = new URL(lastUrl);
     const filters = u.searchParams.getAll("filter");
-    assert.ok(
-      filters.some((f) => /price:\[5\.\.\],price:\[\.\.250\]/.test(f)),
-      `expected combined price-range filter in ${JSON.stringify(filters)}`,
-    );
+    assert.equal(filters.length, 1);
+    assert.match(filters[0] ?? "", /price:\[5\.\.250\],priceCurrency:USD/);
   });
 
   it("accepts extra eBay fields and skips a bad summary without dropping the page", async () => {

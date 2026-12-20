@@ -34,10 +34,11 @@ import { deriveSellerReputation } from "./seller";
 import { SCAN_SPAN, withScanSpan, type ScanSpanHandle } from "@/lib/observability/sentry-server";
 import { defaultServerEnv } from "@/lib/server/app-settings";
 
-export const EBAY_BROWSE_SCOPE = "https://api.ebay.com/oauth/api_scope/buy.item.feed";
+export const EBAY_BROWSE_SCOPE = "https://api.ebay.com/oauth/api_scope";
 const TOKEN_URL = "https://api.ebay.com/identity/v1/oauth2/token";
 const SEARCH_URL = "https://api.ebay.com/buy/browse/v1/item_summary/search";
 const MARKETPLACE_ID = "EBAY_US";
+const POKEMON_SINGLES_CATEGORY_ID = "183454";
 
 /**
  * New / used condition filter ids on the Browse API.  We accept all
@@ -64,7 +65,9 @@ export type EbayBrowseConfig = {
   searchUrl?: string;
 };
 
-export function readEbayBrowseConfig(env: Record<string, string | undefined> = defaultServerEnv()): EbayBrowseConfig | null {
+export function readEbayBrowseConfig(
+  env: Record<string, string | undefined> = defaultServerEnv(),
+): EbayBrowseConfig | null {
   const appId = env.EBAY_APP_ID?.trim();
   const certId = env.EBAY_CERT_ID?.trim();
   if (!appId || !certId) return null;
@@ -79,7 +82,9 @@ export function readEbayBrowseConfig(env: Record<string, string | undefined> = d
   };
 }
 
-export function searchEbayBrowseEnabled(env: Record<string, string | undefined> = defaultServerEnv()): boolean {
+export function searchEbayBrowseEnabled(
+  env: Record<string, string | undefined> = defaultServerEnv(),
+): boolean {
   return Boolean(readEbayBrowseConfig(env));
 }
 
@@ -120,7 +125,7 @@ export async function getEbayBrowseToken(
   const token = typeof json.access_token === "string" ? json.access_token : "";
   const expires = typeof json.expires_in === "number" ? json.expires_in : 7200;
   if (!token) throw new Error("eBay token response missing access_token");
-  const expiresAt = Date.now() + Math.max(60_000, (expires * 1000) - TOKEN_REFRESH_SKEW_MS);
+  const expiresAt = Date.now() + Math.max(60_000, expires * 1000 - TOKEN_REFRESH_SKEW_MS);
   tokenCache.set(cfg.appId, { token, expiresAt });
   return token;
 }
@@ -135,7 +140,9 @@ export type EbayBrowseSearchOptions = {
   limit?: number;
   /** Cursor for the next page; offset is zero on the first call. */
   offset?: number;
-  /** Optional condition filter; default accepts new + used. */
+  /** Optional category ids override; defaults to Pokémon CCG Individual Cards (183454). */
+  categoryIds?: string;
+  /** Optional condition filter; omitted by default so trading-card conditions (4000/2750) are kept. */
   conditionIds?: string[];
   /** Optional price range in USD. */
   minPrice?: number;
@@ -173,21 +180,32 @@ export async function searchEbayBrowsePage(
 
   const limit = Math.min(200, Math.max(1, options.limit ?? 50));
   const offset = options.offset ?? 0;
-  const conditions = options.conditionIds ?? Array.from(new Set(Object.values(EBAY_CONDITION_IDS)));
 
   const params = new URLSearchParams();
   params.set("q", broadQuery(query));
+  params.set("category_ids", options.categoryIds ?? POKEMON_SINGLES_CATEGORY_ID);
   params.set("limit", String(limit));
   params.set("offset", String(offset));
-  params.set("filter", `buyingOptions:{FIXED}`);
-  if (conditions.length) {
-    params.append("filter", `conditionIds:{${conditions.join("|")}}`);
+  const filters: string[] = ["buyingOptions:{FIXED_PRICE}"];
+  if (options.conditionIds?.length) {
+    filters.push(`conditionIds:{${options.conditionIds.join("|")}}`);
   }
-  const priceRange: string[] = [];
-  if (typeof options.minPrice === "number") priceRange.push(`price:[${options.minPrice}..]`);
-  if (typeof options.maxPrice === "number") priceRange.push(`price:[..${options.maxPrice}]`);
-  if (priceRange.length === 2) params.append("filter", `${priceRange[0]},${priceRange[1]}`);
-  else if (priceRange[0]) params.append("filter", priceRange[0]);
+  const hasMin = typeof options.minPrice === "number";
+  const hasMax = typeof options.maxPrice === "number";
+  if (hasMin && hasMax) {
+    filters.push(`price:[${options.minPrice}..${options.maxPrice}]`);
+    filters.push("priceCurrency:USD");
+  } else if (hasMin) {
+    filters.push(`price:[${options.minPrice}..]`);
+    filters.push("priceCurrency:USD");
+  } else if (hasMax) {
+    filters.push(`price:[..${options.maxPrice}]`);
+    filters.push("priceCurrency:USD");
+  } else {
+    filters.push("price:[3..]");
+    filters.push("priceCurrency:USD");
+  }
+  params.set("filter", filters.join(","));
   params.set("sort", options.sort ?? "pricePlusShipping");
 
   const token = await getEbayBrowseToken(cfg, fetchImpl);
@@ -250,7 +268,13 @@ export async function searchEbayBrowse(
           { limit: pageLimit, offset },
           env,
           fetchImpl,
-        ).catch(() => missedBrowsePage(offset));
+        ).catch((err) => {
+          console.warn(
+            "[ebay-browse] page failed:",
+            err instanceof Error ? err.message : "unknown error",
+          );
+          return missedBrowsePage(offset);
+        });
         pages += 1;
         pageSpan?.setAttribute("scan.page", page + 1);
         if (!result.hadResponse || result.returned <= 0) {
@@ -336,13 +360,16 @@ export function parseEbayBrowseItem(item: unknown): LiveListing | null {
   const priceRecord = isRecord(item.price) ? item.price : null;
   const priceValue = priceRecord?.value;
   const price = parseMoney(
-    typeof priceValue === "string" || typeof priceValue === "number" ? String(priceValue) : undefined,
+    typeof priceValue === "string" || typeof priceValue === "number"
+      ? String(priceValue)
+      : undefined,
   );
   if (price == null || price < 2.5 || price >= 1_000_000) return null;
   const shipping = firstShipping(item.shippingOptions) ?? ASSUMED_SHIPPING.ebay;
   const imageRecord = isRecord(item.image) ? item.image : null;
   const image = typeof imageRecord?.imageUrl === "string" ? imageRecord.imageUrl : null;
-  const url = typeof item.itemWebUrl === "string" ? item.itemWebUrl : `https://www.ebay.com/itm/${id}`;
+  const url =
+    typeof item.itemWebUrl === "string" ? item.itemWebUrl : `https://www.ebay.com/itm/${id}`;
   const listedAt =
     typeof item.itemCreationDate === "string" && item.itemCreationDate.length > 0
       ? item.itemCreationDate
@@ -350,7 +377,7 @@ export function parseEbayBrowseItem(item: unknown): LiveListing | null {
   const buyingOptions = Array.isArray(item.buyingOptions)
     ? item.buyingOptions.filter((option): option is string => typeof option === "string")
     : [];
-  const fixed = buyingOptions.includes("FIXED");
+  const fixed = buyingOptions.includes("FIXED_PRICE") || buyingOptions.includes("FIXED");
 
   const sellerRaw = isRecord(item.seller) ? item.seller : null;
   let seller: SellerInfo | null = null;

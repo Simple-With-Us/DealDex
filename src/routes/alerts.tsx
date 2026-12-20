@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Bell, Smartphone } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { defaultRule, type AlertRule } from "@/lib/alerts/types";
 import { loadHits, loadRules, saveRules } from "@/lib/alerts/store";
 import { ensureNativePermission } from "@/lib/alerts/notify";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { loadScanCache } from "@/lib/marketplaces/memory";
+import { listUserAlertRules, removeUserAlertRule, syncUserAlertRule } from "@/lib/server/alerts";
 import { isIos, isStandalone } from "@/lib/pwa";
 import { cn, formatUsd } from "@/lib/utils";
 import { labelSpread } from "@/lib/tcg/vs-book";
@@ -19,8 +22,43 @@ import { Lead } from "@/components/lead";
 export const Route = createFileRoute("/alerts")({ component: AlertsPage });
 
 function AlertsPage() {
+  const { user, isPending } = useCurrentUserState();
   const [rules, setRules] = useState<AlertRule[]>(() => loadRules());
   const hits = useMemo(() => loadHits(), [rules]);
+
+  useEffect(() => {
+    if (isPending || !user) return;
+    let live = true;
+    listUserAlertRules()
+      .then((remote) => {
+        if (!live) return;
+        const local = loadRules();
+        const byId = new Map<string, AlertRule>();
+        for (const r of remote) byId.set(r.id, r);
+        for (const r of local) {
+          const existing = byId.get(r.id);
+          if (!existing) {
+            byId.set(r.id, r);
+            void syncUserAlertRule({ data: { rule: r } }).catch(() => undefined);
+          } else if (JSON.stringify(existing) !== JSON.stringify(r)) {
+            // Same ID on both sides but the local copy changed: upload the
+            // local copy and keep it, instead of letting saveRules(merged)
+            // overwrite the edit with the stale server copy.
+            byId.set(r.id, r);
+            void syncUserAlertRule({ data: { rule: r } }).catch(() => undefined);
+          }
+        }
+        const merged = [...byId.values()];
+        setRules(merged);
+        saveRules(merged);
+      })
+      .catch(() => {
+        /* guest or offline — keep local rules */
+      });
+    return () => {
+      live = false;
+    };
+  }, [user, isPending]);
 
   function persist(next: AlertRule[]) {
     setRules(next);
@@ -28,7 +66,27 @@ function AlertsPage() {
   }
 
   function update(id: string, patch: Partial<AlertRule>) {
-    persist(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    const next = rules.map((r) => (r.id === id ? { ...r, ...patch } : r));
+    persist(next);
+    const updated = next.find((r) => r.id === id);
+    if (user && updated) {
+      void syncUserAlertRule({ data: { rule: updated } }).catch(() => undefined);
+    }
+  }
+
+  function remove(id: string) {
+    persist(rules.filter((r) => r.id !== id));
+    if (user) {
+      void removeUserAlertRule({ data: { id } }).catch(() => undefined);
+    }
+  }
+
+  function add() {
+    const created = defaultRule();
+    persist([...rules, created]);
+    if (user) {
+      void syncUserAlertRule({ data: { rule: created } }).catch(() => undefined);
+    }
   }
 
   return (
@@ -70,15 +128,10 @@ function AlertsPage() {
             key={rule.id}
             rule={rule}
             onChange={(patch) => update(rule.id, patch)}
-            onRemove={() => persist(rules.filter((r) => r.id !== rule.id))}
+            onRemove={() => remove(rule.id)}
           />
         ))}
-        <Button
-          variant="secondary"
-          onClick={() => {
-            persist([...rules, defaultRule()]);
-          }}
-        >
+        <Button variant="secondary" onClick={add}>
           Add Alert
         </Button>
       </div>
@@ -420,7 +473,9 @@ function AutoBuyBlock({
             value={cfg.buyerTimezone ?? ""}
             placeholder="America/New_York"
             onChange={(e) =>
-              updateCfg({ buyerTimezone: e.target.value.trim() ? e.target.value.trim() : undefined })
+              updateCfg({
+                buyerTimezone: e.target.value.trim() ? e.target.value.trim() : undefined,
+              })
             }
           />
         </label>
@@ -459,13 +514,15 @@ function AutoBuyBlock({
  */
 function windowRows(): Array<{ listing: unknown; appraisal: unknown; parsed: unknown }> {
   if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem("dealdex:last-scan-rows");
-    if (!raw) return [];
-    return JSON.parse(raw) as Array<{ listing: unknown; appraisal: unknown; parsed: unknown }>;
-  } catch {
-    return [];
+  const cached = loadScanCache();
+  if (cached?.rows?.length) {
+    return cached.rows.map((row) => ({
+      listing: row.listing,
+      appraisal: row.appraisal,
+      parsed: row.parsed,
+    }));
   }
+  return [];
 }
 
 function Channel({
