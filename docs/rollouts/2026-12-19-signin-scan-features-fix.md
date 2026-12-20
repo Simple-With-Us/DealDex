@@ -18,7 +18,7 @@ Seat: ANTIGRAVITY (`HH.3.S`).  Branch: `ag/fix-signin-scan-features`.  Linear:
 
 ## Note on native Apple Sign In entitlement
 
-The `net.dealdex` App ID (`R2FAW69NPD`, Team `CC8UTF7ATG`) is already registered and already configured server-side in `src/lib/auth/social.ts` (`appBundleIdentifier` defaults to `"net.dealdex"`).  For the native Face ID/Touch ID Apple sheet on iOS, only the checked-in `apps/ios/project.yml` / `DealDex.xcodeproj` lacks `DealDex.entitlements` with `com.apple.developer.applesignin: ["Default"]` (regenerate via `xcodegen generate` on macOS).  Until then, iOS falls back to Apple web OAuth via `ASWebAuthenticationSession` (which depends on the database migrations fix in `2026-12-20-fix-prod-db-migrations-glob.md`).
+The `net.dealdex` App ID is already registered and already configured server-side in `src/lib/auth/social.ts` (`appBundleIdentifier` defaults to `"net.dealdex"`).  For the native Face ID/Touch ID Apple sheet on iOS, only the checked-in `apps/ios/project.yml` / `DealDex.xcodeproj` lacks `DealDex.entitlements` with `com.apple.developer.applesignin: ["Default"]` (regenerate via `xcodegen generate` on macOS).  Until then, iOS falls back to Apple web OAuth via `ASWebAuthenticationSession` (which depends on the database migrations fix in `2026-12-20-fix-prod-db-migrations-glob.md`).
 
 ## Verify
 
