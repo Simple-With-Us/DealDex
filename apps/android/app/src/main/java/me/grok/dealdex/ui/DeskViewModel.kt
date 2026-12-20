@@ -199,7 +199,7 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
         // Per-rule storage is now the source of truth: clear the legacy shared
         // key so a token the user removed cannot be resurrected by the
         // loadRules legacy fallback on the next launch.
-        prefs.pushoverToken = 
+        prefs.pushoverToken = ""
         val arr = JSONArray()
         for (rule in rules) {
             val o = JSONObject()
