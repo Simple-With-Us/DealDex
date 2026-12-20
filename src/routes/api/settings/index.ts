@@ -56,7 +56,6 @@ function viewOf(s: Awaited<ReturnType<typeof loadUserSettings>>): SettingsView {
   };
 }
 
-
 /**
  * Strict boundary schema for a settings patch.  The PUT handler parses the
  * body with this before reading any field and only uses `parsed.data`.

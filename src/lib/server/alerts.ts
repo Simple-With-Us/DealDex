@@ -212,7 +212,6 @@ function cleanAutoBuyInput(value: unknown): AutoBuyConfig {
   };
 }
 
-
 const AlertRuleChannelsSchema = z.strictObject({
   native: z.boolean().optional(),
   email: z.boolean().optional(),

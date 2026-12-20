@@ -24,7 +24,6 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[], fallback: T)
   return allowed.includes(v as T) ? (v as T) : fallback;
 }
 
-
 const MoneyInput = z.union([z.number(), z.string()]);
 
 /**
