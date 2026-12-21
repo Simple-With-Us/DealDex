@@ -90,7 +90,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.navigation:navigation-compose:2.10.2")
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     // Credentials (session token, PKCE verifier, desk API keys) belong in an
     // encrypted store, not a plain SharedPreferences plist.
     implementation("androidx.security:security-crypto:1.1.0")
