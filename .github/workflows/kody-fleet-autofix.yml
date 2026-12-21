@@ -33,7 +33,7 @@ jobs:
       pull-requests: write
       checks: read
       actions: read
-    uses: Simple-With-Us/congress-trading-shared/.github/workflows/kody-autofix-reusable.yml@1f3576eeae97c36c6da256cef39f22f473b6a4bd
+    uses: Simple-With-Us/congress-trading-shared/.github/workflows/kody-autofix-reusable.yml@f48f3f6b0dfad1ead04c66fd8a6a759632947dc0
     with:
       repository_id: '1332557936'
       profile: 'web'
